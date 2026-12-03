@@ -1,13 +1,14 @@
 # PROJECT STATE — NEON CYCLE
 
-Last updated: 2026-12-02  
+Last updated: 2026-12-03  
 Branch: `neon-cycle/phase-1-foundation`  
 Project version: `0.1.0`  
-Engine pin: Godot `4.7.2.stable`
+Engine pin: Godot `4.7.2.stable`  
+Latest implementation commit before this handover update: `20d87f0933495095b2aaf313a9477bc6df506ece`
 
 ## Current status
 
-**Phase 1 foundation implementation is in progress. It is not accepted as complete.** Source and build configuration are being established on the development branch. No APK is considered available until GitHub Actions exports, verifies, and uploads it.
+**Phase 1 foundation source is implemented, but Phase 1 is NOT accepted as complete.** The Android build workflow is committed. An initial GitHub Actions run (`47152498032`) failed before creating a job: GitHub reported zero jobs and zero artifacts. The workflow was then corrected and pushed in commit `20d87f0`; a new runner result is still required. No APK is currently verified or available.
 
 ## Milestone tracker
 
@@ -18,8 +19,8 @@ Engine pin: Godot `4.7.2.stable`
 | 3 | Loading screen and real-time 3D bike cinematic | Implemented in source; runtime/performance validation pending |
 | 4 | Main menu and navigation | Implemented in source; runtime validation pending |
 | 5 | Play, level, settings and options screens | Implemented in source; runtime validation pending |
-| 6 | Persistent preferences and match configuration | Implemented in source; smoke test pending |
-| 7 | Android settings and automated debug APK workflow | Workflow configured; APK export pending |
+| 6 | Persistent preferences and match configuration | Implemented in source; automated smoke test pending |
+| 7 | Android settings and automated debug APK workflow | Workflow corrected; successful export pending |
 | 8 | Full validation, Android device test and handover | Not started |
 
 ## Architecture
@@ -27,7 +28,7 @@ Engine pin: Godot `4.7.2.stable`
 ### Autoload managers
 
 - `AudioManager`: procedural menu ambience and UI tones, separate Music/SFX/UI buses, mute and volume controls.
-- `SettingsManager`: validated known setting keys, defaults, ConfigFile persistence, immediate audio / FPS / desktop fullscreen application.
+- `SettingsManager`: known-key validation, defaults, ConfigFile persistence, immediate audio / FPS / desktop fullscreen application.
 - `LevelCatalog`: centralized list of four non-playable preview level definitions.
 - `MatchConfig`: rider count validation, selected mode/level, local / AI / online participant slots, match duration and persistence.
 
@@ -38,6 +39,7 @@ Engine pin: Godot `4.7.2.stable`
 - Reusable UI components: `scripts/ui/ui_factory.gd`, `base_screen.gd`, `neon_backdrop.gd`
 - Screens: entry, loading, main menu, play, levels, settings and options.
 - Cinematic: `scenes/intro/cinematic.tscn` + `scripts/cinematic/cinematic_intro.gd`.
+- Cinematic includes 14 procedural preview bikes, persistent static neon route trails, MultiMesh grid/particle elements, 13-second camera sequence and a skip option.
 
 ### Save data
 
@@ -48,30 +50,35 @@ Engine pin: Godot `4.7.2.stable`
 
 - Solo Practice is the only mode currently selectable.
 - AI Battle and Online Multiplayer are marked upcoming.
-- Rider count config supports 2 / 4 / 6 / 8; it does not imply all riders are currently simulated.
+- Rider count config supports 2 / 4 / 6 / 8; it does not mean those riders are simulated in gameplay.
 - Level entries are selectable previews; no playable level scene exists yet.
 - Match preview confirms configuration only.
-- The bike models and trails are cinematic-only procedural previews. They are not final player-controlled vehicles or gameplay collision trails.
+- Bikes and trails are cinematic-only procedural previews, not playable vehicles or gameplay collision trails.
+- Audio is procedurally generated UI/ambience tone foundation; final soundtrack and cinematic sound design remain future content.
 
 ## Validation and known gaps
 
-Pending until the pinned Godot executable is run:
+**Not yet run successfully in Godot:**
 - GDScript parser and scene import validation.
 - Configuration smoke test.
 - Android debug export and APK package/signature checks.
-- Play-test on a physical Android tablet and phone layouts.
 
-Pending device checks:
-- Samsung Galaxy Tab A9+ / Android 16 touch, landscape safe areas, pause/resume, sound, memory and sustained frame rate.
+**GitHub Actions history:**
+- Run `47152498032`: failed before job creation; 0 jobs, 0 artifacts.
+- Workflow was revised in commit `20d87f0` to move Android SDK path setup into a step and fix license pipeline handling.
+- New successful run is still required. Do not mark CI/build as passed until verified.
+
+**Physical device checks still pending:**
+- Samsung Galaxy Tab A9+ / Android 16 touch, landscape safe areas, pause/resume, audio, memory and sustained frame rate.
 - Additional low/mid-tier Android devices.
-- UI scaling and Settings / Options card flow at common phone aspect ratios.
+- UI scaling and Settings / Options card flow across phone and tablet aspect ratios.
 
-No online services, AI simulation, gameplay arenas, collisions, elimination or release signing have been implemented in Phase 1.
+No online services, AI simulation, playable arenas, collision/elimination systems or release signing are implemented in Phase 1.
 
 ## Next tasks
 
-1. Run GitHub Actions with Godot 4.7.2 stable and fix any reported GDScript/import/export errors.
-2. Inspect the exported APK and confirm its package identity, archive validity and signature.
-3. Install the debug APK on target Android devices and record actual test results.
-4. Optimize cinematic geometry, UI scaling and render settings based on measurements.
-5. Update this file with the successful workflow run URL, commit SHA, APK size/hash and device test outcomes.
+1. Get a successful GitHub Actions run with Godot 4.7.2 stable; repair any reported GDScript, import or export errors.
+2. Verify APK archive integrity, package identity and debug signature; record size and SHA-256.
+3. Install and test the debug APK on target Android devices.
+4. Optimize cinematic geometry, UI scaling and rendering based on measurements.
+5. Update this file with verified run URL, commit SHA, APK size/hash and device test outcomes.
