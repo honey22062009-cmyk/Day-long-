@@ -304,12 +304,6 @@ func _update_bikes() -> void:
 			continue
 		var duration: float = float(bike["duration"])
 		var raw_progress: float = (_elapsed - delay) / duration
-		if raw_progress >= 1.0:
-			root.visible = false
-			left_trail.visible = false
-			right_trail.visible = false
-			continue
-		root.visible = true
 		var progress: float = clampf(raw_progress, 0.0, 1.0)
 		var start: Vector3 = bike["start"]
 		var finish: Vector3 = bike["end"]
@@ -317,6 +311,7 @@ func _update_bikes() -> void:
 		var position_value: Vector3 = start.lerp(finish, progress)
 		position_value.y = 0.02 + sin((_elapsed - delay) * 7.0) * 0.025
 		root.position = position_value
+		root.visible = raw_progress < 1.0
 		root.look_at(root.position + direction, Vector3.UP)
 
 		var trail_length: float = maxf(start.distance_to(root.position), 0.35)

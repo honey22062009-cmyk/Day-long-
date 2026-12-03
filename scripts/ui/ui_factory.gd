@@ -11,10 +11,14 @@ const TEXT: Color = Color("#F4F7FF")
 const MUTED: Color = Color("#8993A5")
 
 
+static func _ui_scale() -> float:
+	return clampf(float(SettingsManager.get_setting("ui_scale", 1.0)), 0.85, 1.15)
+
+
 static func make_label(value: String, font_size: int = 18, color_value: Color = TEXT) -> Label:
 	var label := Label.new()
 	label.text = value
-	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_font_size_override("font_size", roundi(float(font_size) * _ui_scale()))
 	label.add_theme_color_override("font_color", color_value)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return label
@@ -23,10 +27,10 @@ static func make_label(value: String, font_size: int = 18, color_value: Color = 
 static func make_button(value: String, accent: Color = CYAN, minimum: Vector2 = Vector2(240, 54)) -> Button:
 	var button := Button.new()
 	button.text = value
-	button.custom_minimum_size = minimum
+	button.custom_minimum_size = minimum * _ui_scale()
 	button.focus_mode = Control.FOCUS_ALL
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	button.add_theme_font_size_override("font_size", 17)
+	button.add_theme_font_size_override("font_size", roundi(17.0 * _ui_scale()))
 	button.add_theme_color_override("font_color", TEXT)
 	button.add_theme_color_override("font_hover_color", Color.WHITE)
 	button.add_theme_color_override("font_pressed_color", Color.WHITE)
@@ -56,15 +60,12 @@ static func make_panel(minimum: Vector2 = Vector2.ZERO, accent: Color = CYAN) ->
 
 
 static func make_section_title(value: String, accent: Color = CYAN) -> Label:
-	var label := make_label(value, 15, accent)
-	label.add_theme_color_override("font_outline_color", Color("#001018"))
-	label.add_theme_constant_override("outline_size", 0)
-	return label
+	return make_label(value, 15, accent)
 
 
 static func make_theme() -> Theme:
 	var theme := Theme.new()
-	theme.default_font_size = 16
+	theme.default_font_size = roundi(16.0 * _ui_scale())
 	theme.set_color("font_color", "Label", TEXT)
 	theme.set_color("font_color", "Button", TEXT)
 	theme.set_color("font_hover_color", "Button", Color.WHITE)
