@@ -1,0 +1,136 @@
+name: Build NEON CYCLE Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - "neon-cycle/**"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neon-cycle-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-debug-apk:
+    name: Validate and export Android debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GODOT_VERSION: "4.7.2"
+      ANDROID_SDK_ROOT: ${{ runner.temp }}/android-sdk
+      ANDROID_HOME: ${{ runner.temp }}/android-sdk
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android export requirements
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$ANDROID_SDK_ROOT"
+          yes | sdkmanager --sdk_root="$ANDROID_SDK_ROOT" --licenses >/dev/null
+          sdkmanager --sdk_root="$ANDROID_SDK_ROOT" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.1" \
+            "cmdline-tools;latest" \
+            "cmake;3.10.2.4988404" \
+            "ndk;28.1.13356709"
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_ROOT/build-tools/35.0.1" >> "$GITHUB_PATH"
+
+      - name: Download pinned Godot stable editor
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot"
+          curl --fail --location --retry 3 \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" \
+            -o "$RUNNER_TEMP/godot/editor.zip"
+          unzip -q "$RUNNER_TEMP/godot/editor.zip" -d "$RUNNER_TEMP/godot"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot" -type f -name 'Godot_v*_linux.x86_64' -print -quit)"
+          test -n "$GODOT_BIN"
+          chmod +x "$GODOT_BIN"
+          sudo install "$GODOT_BIN" /usr/local/bin/godot
+          godot --version | tee "$RUNNER_TEMP/godot-version.txt"
+          grep -q "${GODOT_VERSION}.stable" "$RUNNER_TEMP/godot-version.txt"
+
+      - name: Install matching Godot export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" \
+            -o "$RUNNER_TEMP/godot/export_templates.tpz"
+          mkdir -p "$RUNNER_TEMP/godot/templates-unpacked"
+          unzip -q "$RUNNER_TEMP/godot/export_templates.tpz" -d "$RUNNER_TEMP/godot/templates-unpacked"
+          TEMPLATE_DIR="$(find "$RUNNER_TEMP/godot/templates-unpacked" -type f -name android_debug.apk -printf '%h\n' | head -n 1)"
+          test -n "$TEMPLATE_DIR"
+          mkdir -p "$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          cp "$TEMPLATE_DIR/android_debug.apk" "$HOME/.local/share/godot/export_templates/4.7.2.stable/"
+          cp "$TEMPLATE_DIR/android_release.apk" "$HOME/.local/share/godot/export_templates/4.7.2.stable/"
+          printf "4.7.2.stable" > "$HOME/.local/share/godot/export_templates/4.7.2.stable/version.txt"
+
+      - name: Configure Godot Android paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+          test -x "$JAVA_HOME/bin/java"
+          test -x "$ANDROID_SDK_ROOT/platform-tools/adb"
+
+      - name: Import project and validate scripts/scenes
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --editor --quit
+          godot --headless --path . --script res://tests/config_smoke.gd
+
+      - name: Export Android debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/android
+          godot --headless --path . --export-debug "Android Debug" "$GITHUB_WORKSPACE/build/android/NEON-CYCLE-debug.apk"
+          test -s build/android/NEON-CYCLE-debug.apk
+          unzip -t build/android/NEON-CYCLE-debug.apk
+          aapt dump badging build/android/NEON-CYCLE-debug.apk | grep -F "package: name='com.neoncycle.game'"
+          apksigner verify --verbose build/android/NEON-CYCLE-debug.apk
+          stat --printf="APK size: %s bytes\n" build/android/NEON-CYCLE-debug.apk
+          sha256sum build/android/NEON-CYCLE-debug.apk | tee build/android/SHA256SUMS.txt
+          godot --version > build/android/GODOT_VERSION.txt
+
+      - name: Upload verified debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEON-CYCLE-Android-APK
+          path: |
+            build/android/NEON-CYCLE-debug.apk
+            build/android/SHA256SUMS.txt
+            build/android/GODOT_VERSION.txt
+          if-no-files-found: error
+          retention-days: 30

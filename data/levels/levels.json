@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "levels": [
+    {
+      "id": "neon_grid",
+      "name": "NEON GRID",
+      "description": "A futuristic arena environment with long sightlines.",
+      "available": false,
+      "status": "PREVIEW ONLY",
+      "scene_path": "",
+      "preview_path": ""
+    },
+    {
+      "id": "cyber_vault",
+      "name": "CYBER VAULT",
+      "description": "A sealed industrial arena planned for close-quarters matches.",
+      "available": false,
+      "status": "UPCOMING",
+      "scene_path": "",
+      "preview_path": ""
+    },
+    {
+      "id": "dark_sector",
+      "name": "DARK SECTOR",
+      "description": "A low-visibility sector with red-lit architecture.",
+      "available": false,
+      "status": "UPCOMING",
+      "scene_path": "",
+      "preview_path": ""
+    },
+    {
+      "id": "core_arena",
+      "name": "CORE ARENA",
+      "description": "A large central competition stage.",
+      "available": false,
+      "status": "UPCOMING",
+      "scene_path": "",
+      "preview_path": ""
+    }
+  ]
+}
