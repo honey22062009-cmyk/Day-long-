@@ -98,6 +98,19 @@ A debug APK artifact is available from the run page. This is a CI debug build, n
 
 No online services, AI simulation, playable arenas, collision/elimination systems or release signing are implemented in Phase 1. The debug APK must not be described as a production release.
 
+## Visual redesign pass — 2026-12-04
+
+The first UI/cinematic presentation was too generic and visibly prototype-like. A visual polish pass has been committed after user feedback:
+
+- Reworked the global UI palette, rounded panel/button styling, spacing and subtle elevation.
+- Replaced the busy diagonal backdrop with a quieter animated grid, atmospheric lighting pools, particles and corner HUD framing.
+- Rebuilt the entry screen hierarchy and main menu layout with clearer typography, status chips and restrained staggered/hover motion.
+- Added rider silhouettes, helmet/fairing details, wheel rotation, acceleration easing and subtle camera movement to the intro bikes.
+- These changes are source-level only until the latest CI run passes and the updated APK is installed and reviewed on the target tablet. The 3D intro still uses procedural geometry, not final custom bike assets or a rendered cinematic film.
+
+Latest visual-pass commit: `4f1fefb467a7236d3fd69566a83d9f2b4b1e3ba4`  
+Latest visual-pass CI run: [#22](https://github.com/honey22062009-cmyk/Day-long-/actions/runs/47251415689) — pending at last check.
+
 ## Next tasks
 
 1. Install the verified debug APK on the Samsung Galaxy Tab A9+ and validate startup, entry flow, cinematic, navigation, settings, options, Android back, pause/resume and audio.
