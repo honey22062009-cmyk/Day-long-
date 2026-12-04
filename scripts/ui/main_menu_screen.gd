@@ -113,11 +113,11 @@ func _add_navigation_button(parent: VBoxContainer, title_text: String, destinati
 	button.mouse_entered.connect(func() -> void:
 		if not bool(SettingsManager.get_setting("reduce_motion", false)):
 			var hover := create_tween()
-			hover.tween_property(button, "position:x", button.position.x + 4.0, 0.10)
+			hover.tween_property(button, "scale", Vector2(1.015, 1.015), 0.10)
 	)
 	button.mouse_exited.connect(func() -> void:
 		var leave := create_tween()
-		leave.tween_property(button, "position:x", 0.0, 0.10)
+		leave.tween_property(button, "scale", Vector2.ONE, 0.10)
 	parent.add_child(button)
 	var entrance := create_tween()
 	entrance.tween_interval(float(_button_sequence) * 0.09)
