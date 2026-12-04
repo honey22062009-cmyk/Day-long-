@@ -184,7 +184,7 @@ func _build_bikes() -> void:
 		root.name = "CinematicLightCycle_%02d" % (index + 1)
 		root.visible = false
 		add_child(root)
-		_build_bike_model(root, color_value, index)
+		var wheels: Array[MeshInstance3D] = _build_bike_model(root, color_value, index)
 
 		var trail_material := _make_emissive_material(color_value, 2.1)
 		var trail_mesh := BoxMesh.new()
@@ -214,6 +214,7 @@ func _build_bikes() -> void:
 				route_end = Vector3(-15.0 + float(index) * 2.0, 0.0, -38)
 		_bikes.append({
 			"root": root,
+			"wheels": wheels,
 			"left_trail": left_trail,
 			"right_trail": right_trail,
 			"start": route_start,
@@ -223,7 +224,8 @@ func _build_bikes() -> void:
 		})
 
 
-func _build_bike_model(root: Node3D, accent: Color, index: int) -> void:
+func _build_bike_model(root: Node3D, accent: Color, index: int) -> Array[MeshInstance3D]:
+	var animated_wheels: Array[MeshInstance3D] = []
 	var body_material := StandardMaterial3D.new()
 	body_material.albedo_color = Color("#07101B")
 	body_material.metallic = 0.82
@@ -251,6 +253,7 @@ func _build_bike_model(root: Node3D, accent: Color, index: int) -> void:
 		wheel.position = Vector3(0, 0.34, wheel_z)
 		wheel.material_override = wheel_material
 		root.add_child(wheel)
+		animated_wheels.append(wheel)
 		var ring := MeshInstance3D.new()
 		var ring_mesh := TorusMesh.new()
 		ring_mesh.inner_radius = 0.255
@@ -261,6 +264,33 @@ func _build_bike_model(root: Node3D, accent: Color, index: int) -> void:
 		ring.material_override = _make_emissive_material(accent, 2.0)
 		root.add_child(ring)
 
+	# Add a rider silhouette and sculpted fairing details so the cycles read as vehicles,
+	# not moving rectangular blocks.
+	var rider_material := StandardMaterial3D.new()
+	rider_material.albedo_color = Color("#03070D")
+	rider_material.metallic = 0.58
+	rider_material.roughness = 0.32
+	var torso_mesh := CapsuleMesh.new()
+	torso_mesh.radius = 0.13
+	torso_mesh.height = 0.48
+	var torso := MeshInstance3D.new()
+	torso.mesh = torso_mesh
+	torso.position = Vector3(0, 0.82, 0.08)
+	torso.rotation.x = -0.30
+	torso.material_override = rider_material
+	root.add_child(torso)
+	var helmet_mesh := SphereMesh.new()
+	helmet_mesh.radius = 0.145
+	helmet_mesh.height = 0.29
+	var helmet := MeshInstance3D.new()
+	helmet.mesh = helmet_mesh
+	helmet.position = Vector3(0, 1.08, -0.10)
+	helmet.material_override = rider_material
+	root.add_child(helmet)
+	_add_mesh(root, BoxMesh.new(), Vector3(-0.27, 0.50, 0.02), _make_emissive_material(accent, 1.25), Vector3(0.12, 0.12, 0.72))
+	_add_mesh(root, BoxMesh.new(), Vector3(0.27, 0.50, 0.02), _make_emissive_material(accent, 1.25), Vector3(0.12, 0.12, 0.72))
+	_add_mesh(root, BoxMesh.new(), Vector3(0, 0.70, -0.45), _make_emissive_material(accent.lightened(0.25), 2.8), Vector3(0.25, 0.035, 0.035))
+
 	if index < 6:
 		var head_glow := OmniLight3D.new()
 		head_glow.position = Vector3(0, 0.62, -0.85)
@@ -269,6 +299,7 @@ func _build_bike_model(root: Node3D, accent: Color, index: int) -> void:
 		head_glow.omni_range = 3.8
 		head_glow.shadow_enabled = false
 		root.add_child(head_glow)
+	return animated_wheels
 
 
 func _add_mesh(parent: Node3D, mesh_resource: Mesh, local_position: Vector3, material: Material, dimensions: Vector3) -> void:
@@ -305,14 +336,21 @@ func _update_bikes() -> void:
 		var duration: float = float(bike["duration"])
 		var raw_progress: float = (_elapsed - delay) / duration
 		var progress: float = clampf(raw_progress, 0.0, 1.0)
+		var travel: float = 1.0 - pow(1.0 - progress, 2.15)
 		var start: Vector3 = bike["start"]
 		var finish: Vector3 = bike["end"]
 		var direction: Vector3 = (finish - start).normalized()
-		var position_value: Vector3 = start.lerp(finish, progress)
-		position_value.y = 0.02 + sin((_elapsed - delay) * 7.0) * 0.025
+		var position_value: Vector3 = start.lerp(finish, travel)
+		position_value.y = 0.02 + sin((_elapsed - delay) * 8.5) * 0.018
 		root.position = position_value
 		root.visible = raw_progress < 1.0
+		var entrance_scale: float = clampf(raw_progress * 7.0, 0.0, 1.0)
+		root.scale = Vector3.ONE * entrance_scale
 		root.look_at(root.position + direction, Vector3.UP)
+		root.rotation.z = sin((_elapsed - delay) * 5.2) * 0.025
+		var wheels: Array = bike["wheels"]
+		for wheel in wheels:
+			(wheel as MeshInstance3D).rotate_object_local(Vector3.RIGHT, 9.5 * get_process_delta_time())
 
 		var trail_length: float = maxf(start.distance_to(root.position), 0.35)
 		var trail_center: Vector3 = start.lerp(root.position, 0.5)
@@ -351,6 +389,9 @@ func _update_camera() -> void:
 	var first_target: Vector3 = first["target"]
 	var second_target: Vector3 = second["target"]
 	_camera.position = first_position.lerp(second_position, blend)
+	_camera.position.x += sin(_elapsed * 0.42) * 0.34
+	_camera.position.y += sin(_elapsed * 0.73) * 0.12
+	_camera.fov = 67.0 + sin(_elapsed * 0.38) * 2.0
 	_camera.look_at(first_target.lerp(second_target, blend), Vector3.UP)
 
 
