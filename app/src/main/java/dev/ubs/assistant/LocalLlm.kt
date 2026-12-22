@@ -61,6 +61,10 @@ class LocalLlm(private val context: Context) : AutoCloseable {
         private set
 
     @Volatile
+    var lastTurnStopped: Boolean = false
+        private set
+
+    @Volatile
     var lastLoadTimeMs: Long = -1L
         private set
 
@@ -173,6 +177,7 @@ class LocalLlm(private val context: Context) : AutoCloseable {
         require(text.isNotBlank()) { "Enter a message first." }
         check(generating.compareAndSet(false, true)) { "UBS is already generating a reply." }
         stopRequested.set(false)
+        lastTurnStopped = false
 
         val startedAt = SystemClock.elapsedRealtime()
         lastTimeToFirstTokenMs = -1L
@@ -185,7 +190,12 @@ class LocalLlm(private val context: Context) : AutoCloseable {
                 checkNotNull(conversation) { "Load the on-device model first." }
             }
 
-            val augmentedPrompt = if (extraContext.isBlank()) text else """
+            val currentLocalDate = SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault()).format(Date())
+            val augmentedPrompt = if (extraContext.isBlank()) {
+                "Current local date: $currentLocalDate\\n\\nUser request:\\n$text"
+            } else """
+                Current local date: $currentLocalDate
+
                 User request:
                 $text
 
@@ -236,6 +246,7 @@ class LocalLlm(private val context: Context) : AutoCloseable {
             }
 
             if (error is CancellationException && wasStoppedByUser) {
+                lastTurnStopped = true
                 lastResponseTimeMs = SystemClock.elapsedRealtime() - startedAt
                 return@flow
             }
