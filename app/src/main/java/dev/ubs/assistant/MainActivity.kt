@@ -649,7 +649,7 @@ private fun ChatScreen(
                         colors = textFieldColors(), shape = RoundedCornerShape(13.dp)
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (localReady) "ON-DEVICE MODEL" else "IMPORT A MODEL IN SETTINGS", color = Muted, fontSize = 9.sp)
+                        Text(if (localReady) "ON-DEVICE MODEL" else "STARTER MODEL NOT READY", color = Muted, fontSize = 9.sp)
                         Spacer(Modifier.weight(1f))
                         Button(onClick = onSend, enabled = !busy && input.isNotBlank(), shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)) {
@@ -658,7 +658,7 @@ private fun ChatScreen(
                     }
                 }
             }
-            Text(if (localReady) "Answers are generated on this device. Public reference lookup can add current context." else status,
+            Text(if (localReady) "Answers are generated on this device. Public reference lookup can add current context." else "Connect to Wi-Fi and use Set up UBS model above.",
                 color = Muted, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
         }
     }
