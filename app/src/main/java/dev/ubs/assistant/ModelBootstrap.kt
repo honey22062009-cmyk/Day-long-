@@ -57,7 +57,7 @@ object ModelBootstrap {
             connectTimeout = 30_000
             readTimeout = 60_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "UBS-Android/0.8.0")
+            setRequestProperty("User-Agent", "UBS-Android/0.9.0")
             setRequestProperty("Accept", "application/octet-stream")
         }
 
