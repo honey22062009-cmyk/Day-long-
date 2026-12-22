@@ -32,6 +32,22 @@ jobs:
             if [[ -f app/build.gradle.kts ]] && grep -q 'compileSdk = 37' app/build.gradle.kts && ! grep -q 'compileSdkMinor' app/build.gradle.kts; then
               sed -i '/compileSdk = 37/a\    compileSdkMinor = 0' app/build.gradle.kts
             fi
+            # Use released, resolvable build tooling rather than the unpublished AGP 9.6 final.
+            if [[ -f build.gradle.kts ]]; then
+              sed -i 's/version "9.6.0"/version "9.5.3"/' build.gradle.kts
+            fi
+            if [[ -f .github/workflows/release-android.yml ]]; then
+              sed -i 's/android-actions\/setup-android@v3/android-actions\/setup-android@v4/g' .github/workflows/release-android.yml
+              sed -i 's/platforms;android-37/platforms;android-37.0/g' .github/workflows/release-android.yml
+              sed -i 's/build-tools;37.0.0/build-tools;36.0.0/g' .github/workflows/release-android.yml
+              sed -i "s/gradle-version: '9.6.0'/gradle-version: '9.6.0'/g" .github/workflows/release-android.yml
+            fi
+            if [[ -f README.md ]]; then
+              sed -i 's/9.6.0/9.5.3/g; s/9.9.3/9.6.0/g; s/Build Tools 37.0.0/Build Tools 36.0.0/g; s/Gradle 9.9.3/Gradle 9.6.0/g; s/AGP 9.6.0/AGP 9.5.3/g' README.md
+            fi
+            if [[ -f BUILD_STATUS.md ]]; then
+              sed -i 's/AGP 9.6.0/AGP 9.5.3/g; s/Gradle 9.9.3/Gradle 9.6.0/g; s/Build Tools 37.0.0/Build Tools 36.0.0/g' BUILD_STATUS.md
+            fi
             mkdir -p .github/workflows
             cp "$RUNNER_TEMP/bootstrap-workflow.yml" .github/workflows/android-build.yml
             rm -rf .ubs-source
@@ -52,7 +68,7 @@ jobs:
           packages: 'platform-tools'
 
       - name: Install Android SDK packages
-        run: sdkmanager 'platform-tools' 'platforms;android-37.0' 'build-tools;37.0.0'
+        run: sdkmanager 'platform-tools' 'platforms;android-37.0' 'build-tools;36.0.0'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
