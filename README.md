@@ -16,7 +16,7 @@ UBS is a native Android assistant project for a Samsung Galaxy Tab A9+ with 8 GB
 - Uses one Kotlin `LocalLlm` entry point for local streaming inference. It supports a user-visible Stop button, a Deep think request toggle, GPU-to-CPU fallback, a CPU-only setting, a local calculator tool, and engine timing diagnostics. When native generation is cancelled, the poisoned LiteRT-LM conversation is replaced before the next prompt.
 - Keeps chat history, saved memory, and imported documents in app-private storage.
 - Imports `.txt`, `.md` and `.json` text files into a private Knowledge Vault. UBS retrieves relevant passages locally and supplies them to the on-device model.
-- Optional **Public Web Context** retrieves short article extracts from Wikipedia's public MediaWiki API. Only the current prompt text is sent as a search query; the local model still generates the answer on the tablet. This is not general web search, not live-news coverage, and not a cloud AI model. It is **on by default on fresh installs** and can be switched off in Settings. Existing installs keep their saved preference.
+- Optional **Public Web Context** retrieves short article extracts from Wikipedia's public MediaWiki API. Only the current prompt text is sent as a search query; the local model still generates the answer on the tablet. This is not general web search, not live-news coverage, and not a cloud AI model. It is **off by default** and can be switched on in Settings when you choose to use external reference lookup.
 - Provides explicit-tap shortcuts for launching installed apps and opening Android Settings.
 - Includes a GitHub Releases updater that downloads an APK, verifies its SHA-256 checksum, and opens Android's package installer. Android still asks the user to approve the update.
 
@@ -104,7 +104,7 @@ The first production release must be signed with your permanent key. Losing that
 ## Network and privacy behavior
 
 - Chat inference is local. Chat history, saved memory and the original Knowledge Vault files remain in the app's local storage.
-- Public Web Context is on by default for fresh installs. When enabled, only the current prompt text is sent to Wikipedia as a search query and short public extracts are returned to the local model. Turn it off to keep chat prompts off this reference service.
+- Public Web Context is off by default. When enabled, only the current prompt text is sent to Wikipedia as a search query and short public extracts are returned to the local model. Turn it off to keep chat prompts off this reference service.
 - Internet access is also used for GitHub release metadata and APK/checksum downloads when the user checks for updates.
 - No third-party AI API key is stored in the app and no hosted model receives full chat history in this build.
 
