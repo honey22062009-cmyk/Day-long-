@@ -28,6 +28,10 @@ jobs:
             tar -xJf "$RUNNER_TEMP/ubs-source.tar.xz" -C "$RUNNER_TEMP/ubs-restore"
             cp .github/workflows/android-build.yml "$RUNNER_TEMP/bootstrap-workflow.yml"
             cp -a "$RUNNER_TEMP/ubs-restore/ubs_android/." .
+            # Android 17 is published as API 37.0; tell AGP to resolve that exact SDK.
+            if [[ -f app/build.gradle.kts ]] && grep -q 'compileSdk = 37' app/build.gradle.kts && ! grep -q 'compileSdkMinor' app/build.gradle.kts; then
+              sed -i '/compileSdk = 37/a\    compileSdkMinor = 0' app/build.gradle.kts
+            fi
             mkdir -p .github/workflows
             cp "$RUNNER_TEMP/bootstrap-workflow.yml" .github/workflows/android-build.yml
             rm -rf .ubs-source
@@ -48,7 +52,7 @@ jobs:
           packages: 'platform-tools'
 
       - name: Install Android SDK packages
-        run: sdkmanager 'platform-tools' 'platforms;android-37' 'build-tools;37.0.0'
+        run: sdkmanager 'platform-tools' 'platforms;android-37.0' 'build-tools;37.0.0'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
