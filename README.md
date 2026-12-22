@@ -12,7 +12,7 @@ UBS is a native Android assistant project for a Samsung Galaxy Tab A9+ with 8 GB
 
 - Tablet-first, pitch-black chat workspace inspired by familiar AI chat layouts: UBS branding in the top-left, a persistent left sidebar, New chat, searchable chat history, and dedicated Voice, Knowledge, Memory, Device Actions and Settings sections.
 - Stores separate conversations locally and migrates an older single-chat history on first launch.
-- Runs a compatible `.litertlm` language model through LiteRT-LM. It attempts GPU execution and falls back to CPU if GPU initialization fails.
+- On first launch, UBS automatically downloads the public Apache-2.0 `SmolLM2-1.7B-Instruct` LiteRT-LM model over Wi-Fi (about 1.73 GB), stores it in app-private storage and loads it. Users do not need to find or manually import an LLM file. A compatible model can still be imported manually from Settings.
 - Keeps chat history, saved memory, and imported documents in app-private storage.
 - Imports `.txt`, `.md` and `.json` text files into a private Knowledge Vault. UBS retrieves relevant passages locally and supplies them to the on-device model.
 - Optional **Public Web Context** retrieves short article extracts from Wikipedia's public MediaWiki API. Only the current prompt text is sent as a search query; the local model still generates the answer on the tablet. This is not general web search, not live-news coverage, and not a cloud AI model. It is **off by default**; turn it on in Settings to use this optional reference lookup. Leave it off to keep chat requests off the network.
@@ -21,7 +21,7 @@ UBS is a native Android assistant project for a Samsung Galaxy Tab A9+ with 8 GB
 
 ## What is not included
 
-- **No giant model has been trained from scratch.** The app is a model runner and assistant shell. A compatible pre-trained `.litertlm` model must be imported separately. The foundation model's weights are not included in this source ZIP.
+- **UBS is not a newly pre-trained foundation model.** It uses the published SmolLM2 1.7B Instruct weights as its starting model, with UBS assistant instructions, personal memory and local document retrieval layered on top. The app does not claim that retrieval or web lookups retrain model weights.
 - **No continuous online training.** Reading pages or importing documents does not alter model weights. Personal documents are handled through retrieval and prompt context (RAG), not fine-tuning.
 - **No cloud LLM integration.** This build does not include an AI-provider API key field or send chat transcripts to a hosted model. Gemini Developer API is intentionally excluded: its current terms require API users to be 18+ and prohibit API clients likely to be accessed by under-18 users. No age-gate workaround is included.
 - **No native audio-to-audio voice model yet.** The Voice page clearly marks this as unavailable. It does not substitute ordinary Android text-to-speech for the requested realistic voice model.
@@ -35,7 +35,7 @@ The project uses the current published LiteRT-LM Android artifact:
 implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 ```
 
-The current Kotlin streaming API is `sendMessageStream`. LiteRT-LM documentation describes `.litertlm` models and CPU/GPU backends. A compact quantized model is the reasonable starting point for the tablet, but actual load success, speed, battery use and thermals must be tested on the physical device. The app imports a model file selected through Android's document picker and copies it into app-private storage. It checks available storage and caps an import at 2.5 GB to reduce the chance of filling the tablet.
+The current Kotlin streaming API is `sendMessageStream`. LiteRT-LM documentation describes `.litertlm` models and CPU/GPU backends. UBS provisions the 1.73 GB SmolLM2 1.7B Instruct LiteRT-LM file on first launch when Wi-Fi is available, then stores it in app-private storage. The download checks available storage and validates the downloaded file size before loading. Manual import remains available as an advanced option. Actual load success, speed, battery use and thermals still require physical testing on the Galaxy Tab A9+.
 
 Useful references:
 
@@ -45,7 +45,7 @@ Useful references:
 
 ## Build prerequisites
 
-- Android Studio with Android SDK Platform 37 and Build Tools 37.0.0
+- Android Studio with Android SDK Platform 37.2 and Build Tools 36.0.0
 - JDK 17
 - Gradle 9.9.3 (required by Android Gradle Plugin 9.6.0)
 - Internet for initial Gradle dependency resolution and optional Wikipedia/update requests
@@ -118,7 +118,7 @@ The tablet's 8 GB figure refers to RAM, not storage. Android and other applicati
 - Version: `0.7.0` / versionCode `7000`
 - Minimum Android: API 26
 - Compile SDK: 37 / target SDK: 36
-- Android Gradle Plugin: 9.6.0
+- Android Gradle Plugin: 9.5.3
 - Kotlin: 2.5.0 (AGP built-in Kotlin)
 - LiteRT-LM: 0.21.0
 
