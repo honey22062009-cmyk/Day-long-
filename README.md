@@ -1,15 +1,127 @@
 # UBS — Unified Brain System
 
-The UBS Android project is being bootstrapped into this repository.
-
 ## Download the application
 
-Open the [latest Android build workflow](https://github.com/honey22062009-cmyk/Day-long-/actions/workflows/android-build.yml), select the newest successful run, and download the **ubs-debug-apk** artifact. The artifact ZIP contains `app-debug.apk`.
+[**Open the latest UBS Android build on GitHub Actions**](https://github.com/honey22062009-cmyk/Day-long-/actions/workflows/android-build.yml). After the first successful build, open the newest green run and download the **`ubs-debug-apk`** artifact from its Artifacts section. The artifact ZIP contains `app-debug.apk`. This debug APK is for first-install testing; it is not the permanent signed update channel.
 
-This first debug build is for installation and testing. It is not the permanent signed update channel. Future in-place releases require a permanent signing keystore and the four GitHub Actions secrets documented in the full project README after bootstrap.
+For future in-place production updates, configure the permanent signing secrets described below and use the signed GitHub Releases workflow.
 
-## Project status
+UBS is a native Android assistant project for a Samsung Galaxy Tab A9+ with 8 GB RAM. This build is **local-model first**. It does not contain a cloud LLM account integration, and it does not pretend that internet retrieval is model training.
 
-The first workflow run restores the complete UBS Android Studio source archive, builds the debug APK, uploads the artifact, and commits the normal source tree to `main`. Subsequent pushes use the regular build workflow.
+## What the app currently does
 
-The app uses a local LiteRT-LM model runner. A compatible model file must be imported separately. Native audio-to-audio voice and cloud LLM service are not included in this build.
+- Tablet-first, pitch-black chat workspace inspired by familiar AI chat layouts: UBS branding in the top-left, a persistent left sidebar, New chat, searchable chat history, and dedicated Voice, Knowledge, Memory, Device Actions and Settings sections.
+- Stores separate conversations locally and migrates an older single-chat history on first launch.
+- Runs a compatible `.litertlm` language model through LiteRT-LM. It attempts GPU execution and falls back to CPU if GPU initialization fails.
+- Keeps chat history, saved memory, and imported documents in app-private storage.
+- Imports `.txt`, `.md` and `.json` text files into a private Knowledge Vault. UBS retrieves relevant passages locally and supplies them to the on-device model.
+- Optional **Public Web Context** retrieves short article extracts from Wikipedia's public MediaWiki API. Only the current prompt text is sent as a search query; the local model still generates the answer on the tablet. This is not general web search, not live-news coverage, and not a cloud AI model. It is **off by default**; turn it on in Settings to use this optional reference lookup. Leave it off to keep chat requests off the network.
+- Provides explicit-tap shortcuts for launching installed apps and opening Android Settings.
+- Includes a GitHub Releases updater that downloads an APK, verifies its SHA-256 checksum, and opens Android's package installer. Android still asks the user to approve the update.
+
+## What is not included
+
+- **No giant model has been trained from scratch.** The app is a model runner and assistant shell. A compatible pre-trained `.litertlm` model must be imported separately. The foundation model's weights are not included in this source ZIP.
+- **No continuous online training.** Reading pages or importing documents does not alter model weights. Personal documents are handled through retrieval and prompt context (RAG), not fine-tuning.
+- **No cloud LLM integration.** This build does not include an AI-provider API key field or send chat transcripts to a hosted model. Gemini Developer API is intentionally excluded: its current terms require API users to be 18+ and prohibit API clients likely to be accessed by under-18 users. No age-gate workaround is included.
+- **No native audio-to-audio voice model yet.** The Voice page clearly marks this as unavailable. It does not substitute ordinary Android text-to-speech for the requested realistic voice model.
+- Device Actions are limited to user-tapped launch and Settings shortcuts. UBS does not silently install/uninstall apps, grant permissions, or operate the tablet in the background.
+
+## Model runtime
+
+The project uses the current published LiteRT-LM Android artifact:
+
+```kotlin
+implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
+```
+
+The current Kotlin streaming API is `sendMessageStream`. LiteRT-LM documentation describes `.litertlm` models and CPU/GPU backends. A compact quantized model is the reasonable starting point for the tablet, but actual load success, speed, battery use and thermals must be tested on the physical device. The app imports a model file selected through Android's document picker and copies it into app-private storage. It checks available storage and caps an import at 2.5 GB to reduce the chance of filling the tablet.
+
+Useful references:
+
+- [LiteRT-LM Android guide](https://developers.google.com/edge/litert-lm/android)
+- [LiteRT-LM Kotlin API source](https://github.com/google-ai-edge/LiteRT-LM)
+- [Android app update rules](https://developer.android.com/google/play/app-updates)
+
+## Build prerequisites
+
+- Android Studio with Android SDK Platform 37 and Build Tools 37.0.0
+- JDK 17
+- Gradle 9.9.3 (required by Android Gradle Plugin 9.6.0)
+- Internet for initial Gradle dependency resolution and optional Wikipedia/update requests
+
+Open the repository root in a current Android Studio release that supports AGP 9.6.0 and sync the Gradle project. Or use the included GitHub Actions build workflow after pushing the project. When Gradle 9.9.3 is installed locally, build a debug APK with:
+
+```bash
+gradle :app:assembleDebug
+```
+
+Output: `app/build/outputs/apk/debug/app-debug.apk`.
+
+The debug variant has the `.debug` application ID suffix and a debug signing key. Do not use that debug variant as the permanent updateable installation. Use the signed release workflow for the production package ID. The CI workflow uses the Gradle 9.9.3 and Android SDK 37 toolchain required by the selected AGP/Compose releases.
+
+## Build workflows
+
+- `.github/workflows/android-build.yml` builds a debug APK on pushes, pull requests and manual workflow runs. The artifact is retained for 14 days.
+- `.github/workflows/release-android.yml` builds a signed APK and publishes GitHub Release assets when a semantic version tag such as `v0.7.0` is pushed.
+
+The source is published in the selected GitHub repository. The first successful debug build is downloadable from the Actions link above; a signed production release still requires the permanent keystore secrets described below.
+
+## Setting up repeatable in-place updates
+
+Android accepts an APK update only when the application ID is the same, the signing certificate is the same (or has a valid key-rotation proof), and the incoming version code is high enough. A different signing key or package ID means uninstall/reinstall and can lose local data. See [Android's update requirements](https://developer.android.com/google/play/app-updates).
+
+1. Create one permanent release keystore on your own computer with JDK `keytool`:
+
+   ```bash
+   keytool -genkeypair -v -keystore ubs-release.jks -alias ubs -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+2. Keep the keystore and its passwords backed up privately. Never commit the keystore to GitHub or share it in chat.
+
+3. In the GitHub repository, add Actions secrets:
+   - `UBS_SIGNING_KEYSTORE_BASE64`
+   - `UBS_SIGNING_STORE_PASSWORD`
+   - `UBS_SIGNING_KEY_ALIAS`
+   - `UBS_SIGNING_KEY_PASSWORD`
+
+   Produce the base64 secret locally with `base64 -w 0 ubs-release.jks` (or the equivalent command on your OS).
+
+4. Push the source, then create and push the first release tag:
+
+   ```bash
+   git tag v0.7.0
+   git push origin v0.7.0
+   ```
+
+5. Install the signed `ubs-release.apk` from that GitHub Release. Future versions use the same keystore, application ID (`dev.ubs.assistant`) and higher numeric version tags, such as `v0.7.1` or `v0.8.0`.
+
+6. In UBS → Settings & Updates, enter the repository as `owner/repository`, select **Check Updates**, and then **Update Now** when an update is found. UBS verifies the SHA-256 file and opens Android's installer. Android requires user confirmation; the app cannot silently bypass it.
+
+The first production release must be signed with your permanent key. Losing that key prevents normal in-place updates to installations signed with it.
+
+## Network and privacy behavior
+
+- Chat inference is local. Chat history, saved memory and the original Knowledge Vault files remain in the app's local storage.
+- Public Web Context is off by default. When explicitly enabled, only the current prompt text is sent to Wikipedia as a search query and short public extracts are returned to the local model.
+- Internet access is also used for GitHub release metadata and APK/checksum downloads when the user checks for updates.
+- No third-party AI API key is stored in the app and no hosted model receives full chat history in this build.
+
+## Device expectations
+
+The tablet's 8 GB figure refers to RAM, not storage. Android and other applications consume part of the RAM. A small quantized model is the sensible starting point; the app reads the device's total RAM for display but has not been physically benchmarked on this tablet. A compact model will not match a giant hosted reasoning model in broad capability or knowledge.
+
+## Project configuration
+
+- Application ID: `dev.ubs.assistant`
+- App label: `UBS`
+- Version: `0.7.0` / versionCode `7000`
+- Minimum Android: API 26
+- Compile SDK: 37 / target SDK: 36
+- Android Gradle Plugin: 9.6.0
+- Kotlin: 2.5.0 (AGP built-in Kotlin)
+- LiteRT-LM: 0.21.0
+
+## Honest build status
+
+This ZIP contains Android Studio source code and GitHub Actions workflows, **not a verified APK**. The current execution environment does not have the Android SDK or Gradle installed, so the source could not be compiled or installed here. XML and workflow configuration can be inspected, but a real CI build and a physical-device test remain necessary. The local model file is not bundled. Native audio-to-audio voice is not included.

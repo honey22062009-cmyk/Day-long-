@@ -1,0 +1,16 @@
+# Gradle / Android build output
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+
+# Signing keys and generated packages must never be committed
+*.jks
+*.keystore
+*.apk
+*.aab
+
+# OS files
+.DS_Store
+Thumbs.db
