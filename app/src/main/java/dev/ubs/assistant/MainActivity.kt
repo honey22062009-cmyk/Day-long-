@@ -76,16 +76,16 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
-private val Ink = Color(0xFF090A0A)
-private val SidebarInk = Color(0xFF111313)
-private val Panel = Color(0xFF171A19)
-private val PanelRaised = Color(0xFF202422)
-private val Line = Color(0xFF2B302E)
-private val Accent = Color(0xFFD2F58A)
-private val MainText = Color(0xFFF1F3EE)
-private val Muted = Color(0xFF929A93)
-private val Warning = Color(0xFFFFC56B)
-private val Green = Color(0xFF9EDB87)
+private val Ink = Color(0xFF111110)
+private val SidebarInk = Color(0xFF191918)
+private val Panel = Color(0xFF20201E)
+private val PanelRaised = Color(0xFF2A2A27)
+private val Line = Color(0xFF383834)
+private val Accent = Color(0xFFD7C7B3)
+private val MainText = Color(0xFFF0EEE9)
+private val Muted = Color(0xFFA6A29A)
+private val Warning = Color(0xFFE7B980)
+private val Green = Color(0xFFB7C1A7)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -109,7 +109,7 @@ private fun UBSApp() {
     var activeTab by rememberSaveable { mutableStateOf("CHAT") }
     var input by rememberSaveable { mutableStateOf("") }
     var searchChats by rememberSaveable { mutableStateOf("") }
-    var status by rememberSaveable { mutableStateOf("Import a compatible local model to begin.") }
+    var status by rememberSaveable { mutableStateOf("Preparing your personal assistant…") }
     var busy by remember { mutableStateOf(false) }
     var modelPath by remember { mutableStateOf(findModel(context)?.absolutePath) }
     var memoryText by rememberSaveable { mutableStateOf(LocalData.loadMemory(context)) }
@@ -184,7 +184,36 @@ private fun UBSApp() {
     }
 
     LaunchedEffect(Unit) {
-        if (modelPath != null) status = "A local model file is present. Load it in Settings to start offline chat."
+        val existing = modelPath?.let(::File)
+        if (existing != null && existing.exists() && existing.length() > 1_500_000_000L) {
+            busy = true
+            status = "Loading your personal model…"
+            try {
+                status = localSession.load(existing, chat.toList(), memoryText)
+            } catch (error: Exception) {
+                status = "Model load failed: ${error.message ?: "unknown error"}"
+            } finally {
+                busy = false
+            }
+        } else if (!ModelBootstrap.isWifiConnected(context)) {
+            status = "Connect to Wi-Fi and reopen UBS to automatically set up its ${ModelBootstrap.DISPLAY_NAME} model (${ModelBootstrap.APPROX_SIZE})."
+        } else {
+            busy = true
+            status = "Setting up UBS for the first time…"
+            try {
+                val downloaded = ModelBootstrap.download(context) { received, total ->
+                    val percent = if (total > 0L) (received * 100L / total).toInt().coerceIn(0, 100) else 0
+                    status = "Downloading ${ModelBootstrap.DISPLAY_NAME} · $percent%"
+                }
+                modelPath = downloaded.absolutePath
+                status = "Model downloaded. Loading it on this tablet…"
+                status = localSession.load(downloaded, chat.toList(), memoryText)
+            } catch (error: Exception) {
+                status = "Automatic model setup failed: ${error.message ?: "unknown error"}"
+            } finally {
+                busy = false
+            }
+        }
     }
 
     fun sendPrompt() {
@@ -331,9 +360,9 @@ private fun UBSApp() {
             } else {
                 Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().height(54.dp).background(SidebarInk).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("UBS", color = MainText, fontSize = 18.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
+                        Text("UBS", color = MainText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
                         Spacer(Modifier.weight(1f))
-                        Text("LOCAL AI", color = Green, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("PERSONAL", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Medium)
                         TextButton(onClick = { showMobileSidebar = !showMobileSidebar }) { Text("☰", color = MainText, fontSize = 20.sp) }
                     }
                     AnimatedVisibility(showMobileSidebar) {
@@ -395,6 +424,7 @@ private fun Sidebar(
     onNewChat: () -> Unit, onOpenChat: (String) -> Unit, onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val profileContext = LocalContext.current
     Column(modifier.background(SidebarInk).padding(horizontal = 12.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, bottom = 18.dp)) {
             Box(Modifier.size(30.dp).background(Accent, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
@@ -403,7 +433,7 @@ private fun Sidebar(
             Spacer(Modifier.width(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 Text("UBS", color = MainText, fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 2.sp)
-                Text("UNIFIED BRAIN SYSTEM", color = Muted, fontSize = 7.sp, letterSpacing = 1.0.sp)
+                Text("PERSONAL WORKSPACE", color = Muted, fontSize = 8.sp, letterSpacing = 0.6.sp)
             }
         }
         Button(onClick = onNewChat, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp),
@@ -423,7 +453,7 @@ private fun Sidebar(
         Text("WORKSPACE", color = Muted, fontSize = 9.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 10.dp, bottom = 6.dp))
         SidebarItem("◉", "Chats", activeTab == "CHAT") { onNavigate("CHAT") }
-        SidebarItem("◌", "Voice (coming later)", activeTab == "VOICE") { onNavigate("VOICE") }
+        SidebarItem("◌", "Voice", activeTab == "VOICE") { onNavigate("VOICE") }
         SidebarItem("▤", "Knowledge", activeTab == "KNOWLEDGE") { onNavigate("KNOWLEDGE") }
         SidebarItem("◈", "Memory", activeTab == "MEMORY") { onNavigate("MEMORY") }
         SidebarItem("⌘", "Device actions", activeTab == "ACTIONS") { onNavigate("ACTIONS") }
@@ -451,9 +481,28 @@ private fun Sidebar(
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
         Spacer(Modifier.height(8.dp))
-        SidebarItem("⚙", "Settings & updates", activeTab == "SETTINGS") { onNavigate("SETTINGS") }
-        Text("v${BuildConfig.VERSION_NAME} · Local AI", color = Muted, fontSize = 9.sp,
-            modifier = Modifier.padding(start = 10.dp, top = 5.dp, bottom = 2.dp))
+        SidebarItem("⚙", "Settings", activeTab == "SETTINGS") { onNavigate("SETTINGS") }
+        Spacer(Modifier.height(8.dp))
+        val profileName = LocalData.loadProfileName(profileContext)
+        Surface(
+            color = if (activeTab == "PROFILE") Panel else Color.Transparent,
+            shape = RoundedCornerShape(13.dp),
+            modifier = Modifier.fillMaxWidth().clickable { onNavigate("PROFILE") }
+        ) {
+            Row(Modifier.padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(34.dp).background(PanelRaised, CircleShape), contentAlignment = Alignment.Center) {
+                    Text(profileName.take(1).uppercase().ifBlank { "U" }, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(profileName, color = MainText, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Personal profile", color = Muted, fontSize = 10.sp)
+                }
+                Text("›", color = Muted, fontSize = 20.sp)
+            }
+        }
+        Text("v${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 9.sp,
+            modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp))
     }
 }
 
@@ -488,17 +537,18 @@ private fun MainWorkspace(
                 Text(when (activeTab) {
                     "CHAT" -> title
                     "VOICE" -> "Voice"
-                    "KNOWLEDGE" -> "Knowledge vault"
-                    "MEMORY" -> "Personal memory"
+                    "KNOWLEDGE" -> "Knowledge"
+                    "MEMORY" -> "Memory"
                     "ACTIONS" -> "Device actions"
-                    else -> "Settings & updates"
+                    "PROFILE" -> "Your profile"
+                    else -> "Settings"
                 }, color = MainText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (activeTab == "CHAT") "ON-DEVICE MODEL" else "UBS · UNIFIED BRAIN SYSTEM", color = Muted, fontSize = 8.sp, letterSpacing = 1.1.sp)
+                Text(if (activeTab == "CHAT") "YOUR PRIVATE ASSISTANT" else "UBS · PERSONAL WORKSPACE", color = Muted, fontSize = 9.sp, letterSpacing = 0.7.sp)
             }
             if (activeTab == "CHAT") {
                 Surface(color = Panel, shape = RoundedCornerShape(9.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
-                    Text(if (localReady) "LOCAL MODEL READY" else "MODEL NOT LOADED", color = if (localReady) Accent else Warning,
-                        fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                    Text(if (localReady) "READY" else if (busy) "SETTING UP" else "NEEDS SETUP", color = if (localReady) Green else Muted,
+                        fontSize = 9.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                 }
             }
         }
@@ -509,6 +559,7 @@ private fun MainWorkspace(
             "KNOWLEDGE" -> KnowledgeScreen(knowledge, status, onImportKnowledge, onDeleteKnowledge)
             "MEMORY" -> MemoryScreen(memoryDraft, onMemoryDraft, onSaveMemory, onClearMemory)
             "ACTIONS" -> ActionsScreen(LocalContext.current)
+            "PROFILE" -> ProfileScreen()
             else -> SettingsScreen(
                 status = status, modelPath = modelPath, onImportModel = onImportModel, onLoadModel = onLoadModel,
                 webContextEnabled = webContextEnabled, onWebContextChange = onWebContextChange,
@@ -541,8 +592,8 @@ private fun ChatScreen(
                     Box(Modifier.size(54.dp).background(PanelRaised, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
                         Text("U", color = Accent, fontSize = 27.sp, fontWeight = FontWeight.Black)
                     }
-                    Text("What can I help with?", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
-                    Text("A private AI workspace running directly on your tablet.\nImport a compatible model to start chatting.",
+                    Text("What’s on your mind?", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+                    Text("A personal assistant that keeps your chats and saved notes on this device.\nYour starter model is set up automatically on Wi-Fi.",
                         color = Muted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -586,7 +637,7 @@ private fun ChatScreen(
                     }
                 }
             }
-            Text(if (localReady) "LOCAL MODE · Prompts and answers stay on this tablet" else "LOCAL MODE · Load a compatible .litertlm model in Settings first",
+            Text(if (localReady) "Answers are generated on this device. Public reference lookup can add current context." else status,
                 color = Muted, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
         }
     }
@@ -674,6 +725,54 @@ private fun MemoryScreen(draft: String, onDraftChange: (String) -> Unit, onSave:
                 Text("SAVE MEMORY", fontWeight = FontWeight.Bold)
             }
             OutlinedButton(onClick = onClear) { Text("CLEAR", color = Warning) }
+        }
+    }
+}
+
+
+@Composable
+private fun ProfileScreen() {
+    val context = LocalContext.current
+    var name by rememberSaveable { mutableStateOf(LocalData.loadProfileName(context)) }
+    var saved by rememberSaveable { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().padding(top = 18.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Your profile", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
+        Text("A simple profile for this device. No artificial assistant avatar or pretend account status.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.size(62.dp).background(PanelRaised, CircleShape), contentAlignment = Alignment.Center) {
+                Text(name.trim().take(1).uppercase().ifBlank { "U" }, color = MainText, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(name.ifBlank { "Personal profile" }, color = MainText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("Stored locally on this tablet", color = Muted, fontSize = 11.sp)
+            }
+        }
+        SettingsCard("DISPLAY NAME") {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(32); saved = false },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Your name", color = Muted) },
+                colors = textFieldColors()
+            )
+            Button(
+                onClick = {
+                    val clean = name.trim().ifBlank { "Personal profile" }
+                    name = clean
+                    LocalData.saveProfileName(context, clean)
+                    saved = true
+                },
+                enabled = name.trim().isNotEmpty(),
+                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)
+            ) {
+                Text(if (saved) "SAVED" else "SAVE PROFILE", fontWeight = FontWeight.SemiBold)
+            }
+            if (saved) Text("Your profile was saved on this device.", color = Green, fontSize = 11.sp)
         }
     }
 }
@@ -843,8 +942,8 @@ private fun copyModel(context: Context, uri: Uri): File {
     }
 }
 
-private fun findModel(context: Context): File? = File(context.noBackupFilesDir, "ubs-local-model.litertlm")
-    .takeIf { it.exists() && it.length() > 10_000_000L }
+private fun findModel(context: Context): File? = ModelBootstrap.modelFile(context)
+    .takeIf { it.exists() && it.length() > 1_500_000_000L }
 
 private fun totalRamGb(context: Context): Double {
     val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
