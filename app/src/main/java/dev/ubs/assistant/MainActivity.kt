@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
@@ -110,13 +111,17 @@ private fun UBSApp() {
     var activeThreadId by rememberSaveable { mutableStateOf(initialThreads.firstOrNull()?.id.orEmpty()) }
     val initialMessages = remember { initialThreads.firstOrNull()?.messages.orEmpty() }
     val chat = remember { mutableStateListOf<ChatLine>().apply { addAll(initialMessages) } }
-    val localSession = remember { LocalModelSession() }
+    val localLlm = remember { LocalLlm(context) }
 
     var activeTab by rememberSaveable { mutableStateOf("CHAT") }
     var input by rememberSaveable { mutableStateOf("") }
     var searchChats by rememberSaveable { mutableStateOf("") }
     var status by rememberSaveable { mutableStateOf("Preparing your personal assistant…") }
     var busy by remember { mutableStateOf(false) }
+    var streaming by remember { mutableStateOf(false) }
+    var firstTokenReceived by remember { mutableStateOf(false) }
+    var deepThink by rememberSaveable { mutableStateOf(false) }
+    var useCpuOnly by rememberSaveable { mutableStateOf(LocalData.loadUseCpuOnly(context)) }
     var modelPath by remember { mutableStateOf(findModel(context)?.absolutePath) }
     var memoryText by rememberSaveable { mutableStateOf(LocalData.loadMemory(context)) }
     var memoryDraft by rememberSaveable { mutableStateOf(LocalData.loadMemory(context)) }
@@ -145,7 +150,7 @@ private fun UBSApp() {
         threads.add(0, thread)
         activeThreadId = thread.id
         chat.clear()
-        if (localSession.isReady) localSession.resetConversation(emptyList(), memoryText)
+        localLlm.newChat()
         LocalData.saveThreads(context, threads.toList())
         activeTab = "CHAT"
         showMobileSidebar = false
@@ -157,7 +162,7 @@ private fun UBSApp() {
         activeThreadId = thread.id
         chat.clear()
         chat.addAll(thread.messages)
-        if (localSession.isReady) localSession.resetConversation(thread.messages, memoryText)
+        localLlm.restoreChat(thread.messages, memoryText)
         activeTab = "CHAT"
         showMobileSidebar = false
     }
@@ -178,7 +183,7 @@ private fun UBSApp() {
                 }
                 modelPath = downloaded.absolutePath
                 status = "Download complete. Loading the model on your tablet…"
-                status = localSession.load(downloaded, chat.toList(), memoryText)
+                status = localLlm.load(downloaded.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
             } catch (error: Exception) {
                 status = "Model setup failed: ${error.message ?: "unknown error"}"
             } finally {
@@ -195,7 +200,7 @@ private fun UBSApp() {
                 val copied = copyModel(context, uri)
                 modelPath = copied.absolutePath
                 status = "Model imported. Loading it into memory…"
-                status = localSession.load(copied, chat.toList(), memoryText)
+                status = localLlm.load(copied.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
             } catch (error: Exception) {
                 status = "Model import/load failed: ${error.message ?: "unknown error"}"
             } finally { busy = false }
@@ -211,7 +216,7 @@ private fun UBSApp() {
     }
 
     DisposableEffect(Unit) {
-        onDispose { localSession.close() }
+        onDispose { localLlm.close() }
     }
 
     LaunchedEffect(Unit) {
@@ -220,7 +225,7 @@ private fun UBSApp() {
             busy = true
             status = "Loading your personal model…"
             try {
-                status = localSession.load(existing, chat.toList(), memoryText)
+                status = localLlm.load(existing.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
             } catch (error: Exception) {
                 status = "Model load failed: ${error.message ?: "unknown error"}"
             } finally {
@@ -235,7 +240,7 @@ private fun UBSApp() {
 
     fun sendPrompt() {
         val prompt = input.trim()
-        if (prompt.isBlank() || busy) return
+        if (prompt.isBlank() || busy || !localLlm.isReady) return
         input = ""
         focus.clearFocus()
         chat.add(ChatLine(role = "user", text = prompt))
@@ -243,9 +248,11 @@ private fun UBSApp() {
         chat.add(reply)
         saveActiveThread()
         busy = true
+        streaming = true
+        firstTokenReceived = false
+
         scope.launch {
             try {
-                if (!localSession.isReady) error("No on-device model is loaded. Import a compatible .litertlm file in Settings.")
                 val localNotes = KnowledgeVault.retrieve(context, prompt)
                 val publicNotes = if (webContextEnabled) {
                     try {
@@ -256,26 +263,61 @@ private fun UBSApp() {
                         "Public web lookup unavailable: ${error.message ?: "network error"}"
                     }
                 } else ""
+
                 val notes = buildString {
-                    if (localNotes.isNotBlank()) append("PRIVATE LOCAL NOTES\n").append(localNotes)
+                    if (localNotes.isNotBlank()) append("PRIVATE LOCAL NOTES\\n").append(localNotes)
                     if (publicNotes.isNotBlank()) {
-                        if (isNotBlank()) append("\n\n")
-                        append("PUBLIC WEB REFERENCE EXTRACTS\n")
-                            .append("These short Wikipedia extracts are retrieved live. They may be incomplete or outdated; do not treat them as authoritative without verification.\n")
+                        if (isNotBlank()) append("\\n\\n")
+                        append("PUBLIC WEB REFERENCE EXTRACTS\\n")
+                            .append("These short Wikipedia extracts may be incomplete or outdated; verify important claims.\\n")
                             .append(publicNotes)
                     }
                 }
+
                 val output = StringBuilder()
-                localSession.generate(prompt, notes) { chunk ->
+                localLlm.chat(prompt, deep = deepThink, extraContext = notes).collect { chunk ->
+                    firstTokenReceived = true
                     output.append(chunk)
                     replaceChatLine(chat, reply.id, output.toString())
                 }
-                status = if (webContextEnabled) "Answered locally with optional public web reference context. The model itself ran on this tablet." else "Answered on this tablet. No prompt was sent to a cloud AI service."
+                status = if (webContextEnabled) {
+                    "Answered locally with optional public reference context."
+                } else {
+                    "Answered on this tablet. Chat text was not sent to a cloud AI model."
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 replaceChatLine(chat, reply.id, "UBS couldn't answer: ${error.message ?: "unknown error"}")
-                status = "Local model error. Check the model file and available device memory."
+                status = "Local model error: ${error.message ?: "unknown error"}"
+                runCatching { localLlm.newChat() }
             } finally {
                 saveActiveThread()
+                streaming = false
+                busy = false
+            }
+        }
+    }
+
+    fun changeCpuOnly(enabled: Boolean) {
+        useCpuOnly = enabled
+        LocalData.saveUseCpuOnly(context, enabled)
+        val file = modelPath?.let(::File) ?: return
+        if (!localLlm.isReady || !file.exists() || busy) return
+        scope.launch {
+            busy = true
+            status = if (enabled) "Switching to CPU backend…" else "Trying GPU backend…"
+            try {
+                status = localLlm.load(
+                    file.absolutePath,
+                    useGpu = !enabled,
+                    history = chat.toList(),
+                    memory = memoryText
+                )
+            } catch (error: Exception) {
+                status = "Backend change failed: ${error.message ?: "unknown error"}"
+                runCatching { localLlm.newChat() }
+            } finally {
                 busy = false
             }
         }
@@ -332,6 +374,7 @@ private fun UBSApp() {
                         threads = threads, activeThreadId = activeThreadId, activeTab = activeTab,
                         search = searchChats, onSearchChange = { searchChats = it },
                         onNewChat = { if (!busy) createNewChat() },
+                        newChatEnabled = !busy,
                         onOpenChat = { if (!busy) openChat(it) }, onNavigate = { activeTab = it },
                         modifier = Modifier.width(246.dp).fillMaxHeight()
                     )
@@ -339,9 +382,12 @@ private fun UBSApp() {
                     MainWorkspace(
                         activeTab = activeTab, chat = chat, input = input, onInputChange = { input = it },
                         onSend = { sendPrompt() }, busy = busy,
+                        streaming = streaming, firstTokenReceived = firstTokenReceived,
+                        onStop = { localLlm.stop(); status = "Stopping generation…" },
+                        deepThink = deepThink, onDeepThinkChange = { deepThink = it },
                         onSetupModel = { startAutomaticModelSetup() },
                         title = threads.firstOrNull { it.id == activeThreadId }?.title ?: "New chat",
-                        status = status, localReady = localSession.isReady,
+                        status = status, localReady = localLlm.isReady,
                         voiceStatus = "Native speech-to-speech is not included in this build.",
                         webContextEnabled = webContextEnabled,
                         onWebContextChange = { enabled -> webContextEnabled = enabled; LocalData.saveWebContextEnabled(context, enabled) },
@@ -351,12 +397,12 @@ private fun UBSApp() {
                         memoryDraft = memoryDraft, onMemoryDraft = { memoryDraft = it },
                         onSaveMemory = {
                             memoryText = memoryDraft; LocalData.saveMemory(context, memoryText)
-                            if (localSession.isReady) localSession.resetConversation(chat.toList(), memoryText)
+                            localLlm.restoreChat(chat.toList(), memoryText)
                             status = "Personal memory saved on this device."
                         },
                         onClearMemory = {
                             memoryDraft = ""; memoryText = ""; LocalData.saveMemory(context, "")
-                            if (localSession.isReady) localSession.resetConversation(chat.toList(), "")
+                            localLlm.restoreChat(chat.toList(), "")
                             status = "Personal memory cleared."
                         },
                         modelPath = modelPath, onImportModel = { modelPicker.launch(arrayOf("*/*")) },
@@ -365,12 +411,19 @@ private fun UBSApp() {
                             if (file == null || !file.exists()) status = "Import a compatible .litertlm model first."
                             else scope.launch {
                                 busy = true; status = "Loading local model into memory…"
-                                try { status = localSession.load(file, chat.toList(), memoryText) }
+                                try { status = localLlm.load(file.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText) }
                                 catch (error: Exception) { status = "Local model load failed: ${error.message ?: "unknown error"}" }
                                 finally { busy = false }
                             }
                         },
-                        ramGb = totalRamGb(context), updatesRepo = updatesRepo, onUpdatesRepo = { updatesRepo = it },
+                        ramGb = totalRamGb(context),
+                        useCpuOnly = useCpuOnly, onCpuOnlyChange = { changeCpuOnly(it) },
+                        engineBackend = localLlm.backend,
+                        engineLoadTimeMs = localLlm.lastLoadTimeMs,
+                        firstTokenTimeMs = localLlm.lastTimeToFirstTokenMs,
+                        responseTimeMs = localLlm.lastResponseTimeMs,
+                        responseWordCount = localLlm.lastResponseWordCount,
+                        updatesRepo = updatesRepo, onUpdatesRepo = { updatesRepo = it },
                         updateStatus = updateStatus, updateBusy = updateBusy, availableUpdate = availableUpdate,
                         onCheckUpdates = { checkForUpdates() }, onInstallUpdate = { downloadAndInstallUpdate() }
                     )
@@ -387,7 +440,8 @@ private fun UBSApp() {
                         Sidebar(
                             threads = threads, activeThreadId = activeThreadId, activeTab = activeTab,
                             search = searchChats, onSearchChange = { searchChats = it },
-                            onNewChat = { if (!busy) createNewChat() }, onOpenChat = { if (!busy) openChat(it) },
+                            onNewChat = { if (!busy) createNewChat() },
+                        newChatEnabled = !busy, onOpenChat = { if (!busy) openChat(it) },
                             onNavigate = { activeTab = it; showMobileSidebar = false },
                             modifier = Modifier.fillMaxWidth().height(360.dp)
                         )
@@ -395,9 +449,12 @@ private fun UBSApp() {
                     MainWorkspace(
                         activeTab = activeTab, chat = chat, input = input, onInputChange = { input = it },
                         onSend = { sendPrompt() }, busy = busy,
+                        streaming = streaming, firstTokenReceived = firstTokenReceived,
+                        onStop = { localLlm.stop(); status = "Stopping generation…" },
+                        deepThink = deepThink, onDeepThinkChange = { deepThink = it },
                         onSetupModel = { startAutomaticModelSetup() },
                         title = threads.firstOrNull { it.id == activeThreadId }?.title ?: "New chat",
-                        status = status, localReady = localSession.isReady,
+                        status = status, localReady = localLlm.isReady,
                         voiceStatus = "Native speech-to-speech is not included in this build.",
                         webContextEnabled = webContextEnabled,
                         onWebContextChange = { enabled -> webContextEnabled = enabled; LocalData.saveWebContextEnabled(context, enabled) },
@@ -407,12 +464,12 @@ private fun UBSApp() {
                         memoryDraft = memoryDraft, onMemoryDraft = { memoryDraft = it },
                         onSaveMemory = {
                             memoryText = memoryDraft; LocalData.saveMemory(context, memoryText)
-                            if (localSession.isReady) localSession.resetConversation(chat.toList(), memoryText)
+                            localLlm.restoreChat(chat.toList(), memoryText)
                             status = "Personal memory saved on this device."
                         },
                         onClearMemory = {
                             memoryDraft = ""; memoryText = ""; LocalData.saveMemory(context, "")
-                            if (localSession.isReady) localSession.resetConversation(chat.toList(), "")
+                            localLlm.restoreChat(chat.toList(), "")
                             status = "Personal memory cleared."
                         },
                         modelPath = modelPath, onImportModel = { modelPicker.launch(arrayOf("*/*")) },
@@ -421,12 +478,19 @@ private fun UBSApp() {
                             if (file == null || !file.exists()) status = "Import a compatible .litertlm model first."
                             else scope.launch {
                                 busy = true; status = "Loading local model into memory…"
-                                try { status = localSession.load(file, chat.toList(), memoryText) }
+                                try { status = localLlm.load(file.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText) }
                                 catch (error: Exception) { status = "Local model load failed: ${error.message ?: "unknown error"}" }
                                 finally { busy = false }
                             }
                         },
-                        ramGb = totalRamGb(context), updatesRepo = updatesRepo, onUpdatesRepo = { updatesRepo = it },
+                        ramGb = totalRamGb(context),
+                        useCpuOnly = useCpuOnly, onCpuOnlyChange = { changeCpuOnly(it) },
+                        engineBackend = localLlm.backend,
+                        engineLoadTimeMs = localLlm.lastLoadTimeMs,
+                        firstTokenTimeMs = localLlm.lastTimeToFirstTokenMs,
+                        responseTimeMs = localLlm.lastResponseTimeMs,
+                        responseWordCount = localLlm.lastResponseWordCount,
+                        updatesRepo = updatesRepo, onUpdatesRepo = { updatesRepo = it },
                         updateStatus = updateStatus, updateBusy = updateBusy, availableUpdate = availableUpdate,
                         onCheckUpdates = { checkForUpdates() }, onInstallUpdate = { downloadAndInstallUpdate() }
                     )
@@ -441,6 +505,7 @@ private fun Sidebar(
     threads: List<ChatThread>, activeThreadId: String, activeTab: String,
     search: String, onSearchChange: (String) -> Unit,
     onNewChat: () -> Unit, onOpenChat: (String) -> Unit, onNavigate: (String) -> Unit,
+    newChatEnabled: Boolean,
     modifier: Modifier = Modifier
 ) {
     val profileContext = LocalContext.current
@@ -455,7 +520,7 @@ private fun Sidebar(
                 Text("PERSONAL WORKSPACE", color = Muted, fontSize = 8.sp, letterSpacing = 0.6.sp)
             }
         }
-        Button(onClick = onNewChat, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp),
+        Button(onClick = onNewChat, enabled = newChatEnabled, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)) {
             Text("＋", fontSize = 19.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(7.dp))
@@ -542,11 +607,15 @@ private fun SidebarItem(icon: String, label: String, selected: Boolean, onClick:
 @Composable
 private fun MainWorkspace(
     activeTab: String, chat: List<ChatLine>, input: String, onInputChange: (String) -> Unit, onSend: () -> Unit,
-    busy: Boolean, onSetupModel: () -> Unit, title: String, status: String, localReady: Boolean, voiceStatus: String,
+    busy: Boolean, streaming: Boolean, firstTokenReceived: Boolean, onStop: () -> Unit,
+    deepThink: Boolean, onDeepThinkChange: (Boolean) -> Unit,
+    onSetupModel: () -> Unit, title: String, status: String, localReady: Boolean, voiceStatus: String,
     webContextEnabled: Boolean, onWebContextChange: (Boolean) -> Unit,
     knowledge: List<KnowledgeFile>, onImportKnowledge: () -> Unit, onDeleteKnowledge: (String) -> Unit,
     memoryDraft: String, onMemoryDraft: (String) -> Unit, onSaveMemory: () -> Unit, onClearMemory: () -> Unit,
     modelPath: String?, onImportModel: () -> Unit, onLoadModel: () -> Unit, ramGb: Double,
+    useCpuOnly: Boolean, onCpuOnlyChange: (Boolean) -> Unit, engineBackend: String,
+    engineLoadTimeMs: Long, firstTokenTimeMs: Long, responseTimeMs: Long, responseWordCount: Int,
     updatesRepo: String, onUpdatesRepo: (String) -> Unit, updateStatus: String, updateBusy: Boolean,
     availableUpdate: UpdateRelease?, onCheckUpdates: () -> Unit, onInstallUpdate: () -> Unit
 ) {
@@ -573,7 +642,12 @@ private fun MainWorkspace(
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
         when (activeTab) {
-            "CHAT" -> ChatScreen(chat, input, onInputChange, onSend, busy, localReady, onSetupModel)
+            "CHAT" -> ChatScreen(
+                chat = chat, input = input, onInputChange = onInputChange, onSend = onSend,
+                busy = busy, streaming = streaming, firstTokenReceived = firstTokenReceived,
+                onStop = onStop, localReady = localReady, onSetupModel = onSetupModel,
+                deepThink = deepThink, onDeepThinkChange = onDeepThinkChange
+            )
             "VOICE" -> VoiceScreen(voiceStatus)
             "KNOWLEDGE" -> KnowledgeScreen(knowledge, status, onImportKnowledge, onDeleteKnowledge)
             "MEMORY" -> MemoryScreen(memoryDraft, onMemoryDraft, onSaveMemory, onClearMemory)
@@ -584,7 +658,10 @@ private fun MainWorkspace(
                 webContextEnabled = webContextEnabled, onWebContextChange = onWebContextChange,
                 ramGb = ramGb, updatesRepo = updatesRepo, onUpdatesRepo = onUpdatesRepo,
                 updateStatus = updateStatus, updateBusy = updateBusy, availableUpdate = availableUpdate,
-                onCheckUpdates = onCheckUpdates, onInstallUpdate = onInstallUpdate
+                onCheckUpdates = onCheckUpdates, onInstallUpdate = onInstallUpdate,
+                useCpuOnly = useCpuOnly, onCpuOnlyChange = onCpuOnlyChange, engineBackend = engineBackend,
+                engineLoadTimeMs = engineLoadTimeMs, firstTokenTimeMs = firstTokenTimeMs,
+                responseTimeMs = responseTimeMs, responseWordCount = responseWordCount
             )
         }
     }
@@ -593,7 +670,9 @@ private fun MainWorkspace(
 @Composable
 private fun ChatScreen(
     chat: List<ChatLine>, input: String, onInputChange: (String) -> Unit, onSend: () -> Unit,
-    busy: Boolean, localReady: Boolean, onSetupModel: () -> Unit
+    busy: Boolean, streaming: Boolean, firstTokenReceived: Boolean, onStop: () -> Unit,
+    localReady: Boolean, onSetupModel: () -> Unit,
+    deepThink: Boolean, onDeepThinkChange: (Boolean) -> Unit
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(chat.size, chat.lastOrNull()?.text) {
@@ -634,11 +713,18 @@ private fun ChatScreen(
                 }
             }
             items(chat, key = { it.id }) { line -> ChatMessage(line) }
-            if (busy) item {
+            if (streaming || (busy && !localReady)) item {
                 Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(7.dp).background(Accent, CircleShape))
                     Spacer(Modifier.width(9.dp))
-                    Text("UBS is thinking…", color = Muted, fontSize = 11.sp)
+                    Text(
+                        when {
+                            busy && !localReady -> "Preparing the local model…"
+                            !firstTokenReceived -> "Thinking…"
+                            else -> "Writing…"
+                        },
+                        color = Muted, fontSize = 11.sp
+                    )
                 }
             }
         }
@@ -655,11 +741,24 @@ private fun ChatScreen(
                         colors = textFieldColors(), shape = RoundedCornerShape(13.dp)
                     )
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (localReady) "ON-DEVICE MODEL" else "STARTER MODEL NOT READY", color = Muted, fontSize = 9.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Switch(checked = deepThink, onCheckedChange = onDeepThinkChange, enabled = !busy)
+                            Text("Deep think", color = Muted, fontSize = 10.sp)
+                        }
                         Spacer(Modifier.weight(1f))
-                        Button(onClick = onSend, enabled = !busy && input.isNotBlank(), shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)) {
-                            Text("↑", fontSize = 19.sp, fontWeight = FontWeight.Black)
+                        if (streaming) {
+                            OutlinedButton(onClick = onStop, shape = RoundedCornerShape(12.dp)) {
+                                Text("STOP", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Button(
+                                onClick = onSend,
+                                enabled = !busy && input.isNotBlank() && localReady,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)
+                            ) {
+                                Text("↑", fontSize = 19.sp, fontWeight = FontWeight.Black)
+                            }
                         }
                     }
                 }
@@ -879,7 +978,9 @@ private fun SettingsScreen(
     status: String, modelPath: String?, onImportModel: () -> Unit, onLoadModel: () -> Unit,
     webContextEnabled: Boolean, onWebContextChange: (Boolean) -> Unit, ramGb: Double,
     updatesRepo: String, onUpdatesRepo: (String) -> Unit, updateStatus: String, updateBusy: Boolean,
-    availableUpdate: UpdateRelease?, onCheckUpdates: () -> Unit, onInstallUpdate: () -> Unit
+    availableUpdate: UpdateRelease?, onCheckUpdates: () -> Unit, onInstallUpdate: () -> Unit,
+    useCpuOnly: Boolean, onCpuOnlyChange: (Boolean) -> Unit, engineBackend: String,
+    engineLoadTimeMs: Long, firstTokenTimeMs: Long, responseTimeMs: Long, responseWordCount: Int
 ) {
     Column(Modifier.fillMaxSize().padding(top = 15.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         InfoCard("DEVICE PROFILE", "Detected memory: ${"%.1f".format(ramGb)} GB RAM. Storage is separate. Model performance depends on free memory, temperature and model quantisation; no speed claim is made until the tablet is tested.")
@@ -895,6 +996,22 @@ private fun SettingsScreen(
                 }
             }
             Text("Import a compatible .litertlm model file. A compact quantised model is the practical starting point for this tablet. UBS does not train a large language model from scratch on-device.", color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+        }
+        SettingsCard("ENGINE BACKEND") {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Use CPU only", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Enable this if the GPU backend crashes or fails to load.", color = Muted, fontSize = 9.sp, lineHeight = 14.sp)
+                }
+                Switch(checked = useCpuOnly, onCheckedChange = onCpuOnlyChange)
+            }
+            Text("Active backend: $engineBackend", color = MainText, fontSize = 11.sp)
+        }
+        SettingsCard("ENGINE DIAGNOSTICS") {
+            Text("Model load: ${formatMillis(engineLoadTimeMs)}", color = MainText, fontSize = 10.sp)
+            Text("Time to first token: ${formatMillis(firstTokenTimeMs)}", color = MainText, fontSize = 10.sp)
+            Text("Last reply: ${formatMillis(responseTimeMs)} · $responseWordCount words", color = MainText, fontSize = 10.sp)
+            Text("Send a prompt requesting about 200 words to capture a useful speed sample.", color = Muted, fontSize = 9.sp, lineHeight = 14.sp)
         }
         SettingsCard("LOCAL AI & PRIVACY") {
             Text("UBS runs the selected LiteRT-LM model on this tablet. Chat history, saved memory and imported documents stay in app storage. When Public Web Context is enabled, only the current topic query is sent to Wikipedia; the full conversation and private files are not uploaded. No cloud AI model is configured in this build.", color = MainText, fontSize = 10.sp, lineHeight = 15.sp)
@@ -932,6 +1049,9 @@ private fun SettingsScreen(
         Text("APP STATUS · $status", color = Muted, fontSize = 9.sp, lineHeight = 14.sp, modifier = Modifier.padding(bottom = 18.dp))
     }
 }
+
+private fun formatMillis(value: Long): String =
+    if (value < 0L) "Not measured" else "${"%.2f".format(value / 1000.0)}s"
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
