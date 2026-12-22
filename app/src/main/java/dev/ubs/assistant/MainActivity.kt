@@ -156,6 +156,31 @@ private fun UBSApp() {
         showMobileSidebar = false
     }
 
+    fun startAutomaticModelSetup() {
+        if (busy) return
+        if (!ModelBootstrap.isWifiConnected(context)) {
+            status = "Connect to Wi-Fi before downloading the 1.73 GB starter model."
+            return
+        }
+        scope.launch {
+            busy = true
+            try {
+                status = "Downloading ${ModelBootstrap.DISPLAY_NAME}…"
+                val downloaded = ModelBootstrap.download(context) { received, total ->
+                    val percent = if (total > 0L) (received * 100L / total).toInt().coerceIn(0, 100) else 0
+                    status = "Downloading ${ModelBootstrap.DISPLAY_NAME} · $percent%"
+                }
+                modelPath = downloaded.absolutePath
+                status = "Download complete. Loading the model on your tablet…"
+                status = localSession.load(downloaded, chat.toList(), memoryText)
+            } catch (error: Exception) {
+                status = "Model setup failed: ${error.message ?: "unknown error"}"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             busy = true
@@ -196,23 +221,9 @@ private fun UBSApp() {
                 busy = false
             }
         } else if (!ModelBootstrap.isWifiConnected(context)) {
-            status = "Connect to Wi-Fi and reopen UBS to automatically set up its ${ModelBootstrap.DISPLAY_NAME} model (${ModelBootstrap.APPROX_SIZE})."
+            status = "Connect to Wi-Fi, then tap Set up model."
         } else {
-            busy = true
-            status = "Setting up UBS for the first time…"
-            try {
-                val downloaded = ModelBootstrap.download(context) { received, total ->
-                    val percent = if (total > 0L) (received * 100L / total).toInt().coerceIn(0, 100) else 0
-                    status = "Downloading ${ModelBootstrap.DISPLAY_NAME} · $percent%"
-                }
-                modelPath = downloaded.absolutePath
-                status = "Model downloaded. Loading it on this tablet…"
-                status = localSession.load(downloaded, chat.toList(), memoryText)
-            } catch (error: Exception) {
-                status = "Automatic model setup failed: ${error.message ?: "unknown error"}"
-            } finally {
-                busy = false
-            }
+            startAutomaticModelSetup()
         }
     }
 
@@ -322,6 +333,7 @@ private fun UBSApp() {
                     MainWorkspace(
                         activeTab = activeTab, chat = chat, input = input, onInputChange = { input = it },
                         onSend = { sendPrompt() }, busy = busy,
+                        onSetupModel = { startAutomaticModelSetup() },
                         title = threads.firstOrNull { it.id == activeThreadId }?.title ?: "New chat",
                         status = status, localReady = localSession.isReady,
                         voiceStatus = "Native speech-to-speech is not included in this build.",
@@ -377,6 +389,7 @@ private fun UBSApp() {
                     MainWorkspace(
                         activeTab = activeTab, chat = chat, input = input, onInputChange = { input = it },
                         onSend = { sendPrompt() }, busy = busy,
+                        onSetupModel = { startAutomaticModelSetup() },
                         title = threads.firstOrNull { it.id == activeThreadId }?.title ?: "New chat",
                         status = status, localReady = localSession.isReady,
                         voiceStatus = "Native speech-to-speech is not included in this build.",
@@ -523,7 +536,7 @@ private fun SidebarItem(icon: String, label: String, selected: Boolean, onClick:
 @Composable
 private fun MainWorkspace(
     activeTab: String, chat: List<ChatLine>, input: String, onInputChange: (String) -> Unit, onSend: () -> Unit,
-    busy: Boolean, title: String, status: String, localReady: Boolean, voiceStatus: String,
+    busy: Boolean, onSetupModel: () -> Unit, title: String, status: String, localReady: Boolean, voiceStatus: String,
     webContextEnabled: Boolean, onWebContextChange: (Boolean) -> Unit,
     knowledge: List<KnowledgeFile>, onImportKnowledge: () -> Unit, onDeleteKnowledge: (String) -> Unit,
     memoryDraft: String, onMemoryDraft: (String) -> Unit, onSaveMemory: () -> Unit, onClearMemory: () -> Unit,
@@ -554,7 +567,7 @@ private fun MainWorkspace(
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
         when (activeTab) {
-            "CHAT" -> ChatScreen(chat, input, onInputChange, onSend, busy, localReady)
+            "CHAT" -> ChatScreen(chat, input, onInputChange, onSend, busy, localReady, onSetupModel)
             "VOICE" -> VoiceScreen(voiceStatus)
             "KNOWLEDGE" -> KnowledgeScreen(knowledge, status, onImportKnowledge, onDeleteKnowledge)
             "MEMORY" -> MemoryScreen(memoryDraft, onMemoryDraft, onSaveMemory, onClearMemory)
@@ -574,7 +587,7 @@ private fun MainWorkspace(
 @Composable
 private fun ChatScreen(
     chat: List<ChatLine>, input: String, onInputChange: (String) -> Unit, onSend: () -> Unit,
-    busy: Boolean, localReady: Boolean
+    busy: Boolean, localReady: Boolean, onSetupModel: () -> Unit
 ) {
     val listState = rememberLazyListState()
     LaunchedEffect(chat.size, chat.lastOrNull()?.text) {
@@ -596,6 +609,14 @@ private fun ChatScreen(
                     Text("A personal assistant that keeps your chats and saved notes on this device.\nYour starter model is set up automatically on Wi-Fi.",
                         color = Muted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
+                    if (!localReady && !busy) {
+                        Button(
+                            onClick = onSetupModel,
+                            colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)
+                        ) {
+                            Text("Set up UBS model · 1.73 GB", fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SuggestionCard("Explain a topic", "Break it down clearly") { onInputChange("Explain a topic step by step: ") }
                         SuggestionCard("Use my notes", "Work with local files") { onInputChange("Use my imported notes to help with: ") }
