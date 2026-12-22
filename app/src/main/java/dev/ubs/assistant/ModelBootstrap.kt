@@ -90,7 +90,9 @@ object ModelBootstrap {
                         output.write(buffer, 0, count)
                         if (received - lastReported >= 8_000_000L) {
                             lastReported = received
-                            onProgress(received, declaredLength)
+                            withContext(Dispatchers.Main.immediate) {
+                                onProgress(received, declaredLength)
+                            }
                         }
                     }
                 }
@@ -105,7 +107,9 @@ object ModelBootstrap {
             check(temporary.renameTo(destination)) {
                 "UBS could not move the downloaded model into app storage."
             }
-            onProgress(received, received)
+            withContext(Dispatchers.Main.immediate) {
+                onProgress(received, received)
+            }
             destination
         } catch (error: Exception) {
             temporary.delete()
