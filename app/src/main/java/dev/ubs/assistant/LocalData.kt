@@ -132,7 +132,7 @@ object LocalData {
     }
 
     fun loadWebContextEnabled(context: Context): Boolean = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        .getBoolean("web_context_enabled", true)
+        .getBoolean("web_context_enabled", false)
 
     fun saveWebContextEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
