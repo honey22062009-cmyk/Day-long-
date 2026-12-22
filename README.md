@@ -10,12 +10,12 @@ UBS is a native Android assistant project for a Samsung Galaxy Tab A9+ with 8 GB
 
 ## What the app currently does
 
-- Tablet-first, pitch-black chat workspace inspired by familiar AI chat layouts: UBS branding in the top-left, a persistent left sidebar, New chat, searchable chat history, and dedicated Voice, Knowledge, Memory, Device Actions and Settings sections.
+- Tablet-first warm-graphite chat workspace inspired by familiar chat apps: UBS branding in the top-left, a persistent left sidebar, New chat, searchable chat history, and dedicated Voice, Knowledge, Memory, Device Actions, Settings and personal Profile sections. The local profile supports a display name and a user-selected photo.
 - Stores separate conversations locally and migrates an older single-chat history on first launch.
 - On first launch, UBS automatically downloads the public Apache-2.0 `SmolLM2-1.7B-Instruct` LiteRT-LM model over Wi-Fi (about 1.73 GB), stores it in app-private storage and loads it. Users do not need to find or manually import an LLM file. A compatible model can still be imported manually from Settings.
 - Keeps chat history, saved memory, and imported documents in app-private storage.
 - Imports `.txt`, `.md` and `.json` text files into a private Knowledge Vault. UBS retrieves relevant passages locally and supplies them to the on-device model.
-- Optional **Public Web Context** retrieves short article extracts from Wikipedia's public MediaWiki API. Only the current prompt text is sent as a search query; the local model still generates the answer on the tablet. This is not general web search, not live-news coverage, and not a cloud AI model. It is **off by default**; turn it on in Settings to use this optional reference lookup. Leave it off to keep chat requests off the network.
+- Optional **Public Web Context** retrieves short article extracts from Wikipedia's public MediaWiki API. Only the current prompt text is sent as a search query; the local model still generates the answer on the tablet. This is not general web search, not live-news coverage, and not a cloud AI model. It is **on by default on fresh installs** and can be switched off in Settings. Existing installs keep their saved preference.
 - Provides explicit-tap shortcuts for launching installed apps and opening Android Settings.
 - Includes a GitHub Releases updater that downloads an APK, verifies its SHA-256 checksum, and opens Android's package installer. Android still asks the user to approve the update.
 
@@ -47,10 +47,10 @@ Useful references:
 
 - Android Studio with Android SDK Platform 37.2 and Build Tools 36.0.0
 - JDK 17
-- Gradle 9.9.3 (required by Android Gradle Plugin 9.6.0)
+- Gradle 9.9.3 (used with Android Gradle Plugin 9.5.3)
 - Internet for initial Gradle dependency resolution and optional Wikipedia/update requests
 
-Open the repository root in a current Android Studio release that supports AGP 9.6.0 and sync the Gradle project. Or use the included GitHub Actions build workflow after pushing the project. When Gradle 9.9.3 is installed locally, build a debug APK with:
+Open the repository root in a current Android Studio release that supports AGP 9.5.3 and sync the Gradle project. Or use the included GitHub Actions build workflow after pushing the project. When Gradle 9.9.3 is installed locally, build a debug APK with:
 
 ```bash
 gradle :app:assembleDebug
@@ -58,12 +58,12 @@ gradle :app:assembleDebug
 
 Output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-The debug variant has the `.debug` application ID suffix and a debug signing key. Do not use that debug variant as the permanent updateable installation. Use the signed release workflow for the production package ID. The CI workflow uses the Gradle 9.9.3 and Android SDK 37 toolchain required by the selected AGP/Compose releases.
+The debug variant has the `.debug` application ID suffix and a debug signing key. Do not use that debug variant as the permanent updateable installation. Use the signed release workflow for the production package ID. The CI workflow uses Gradle 9.9.3, Android SDK 37.2 and Build Tools 36.0.0 with the selected AGP/Compose releases.
 
 ## Build workflows
 
 - `.github/workflows/android-build.yml` builds a debug APK on pushes, pull requests and manual workflow runs. The artifact is retained for 14 days.
-- `.github/workflows/release-android.yml` builds a signed APK and publishes GitHub Release assets when a semantic version tag such as `v0.7.0` is pushed.
+- `.github/workflows/release-android.yml` builds a signed APK and publishes GitHub Release assets when a semantic version tag such as `v0.8.0` is pushed (or manually dispatched with a version).
 
 The source is published in the selected GitHub repository. The first successful debug build is downloadable from the Actions link above; a signed production release still requires the permanent keystore secrets described below.
 
@@ -90,8 +90,8 @@ Android accepts an APK update only when the application ID is the same, the sign
 4. Push the source, then create and push the first release tag:
 
    ```bash
-   git tag v0.7.0
-   git push origin v0.7.0
+   git tag v0.8.0
+   git push origin v0.8.0
    ```
 
 5. Install the signed `ubs-release.apk` from that GitHub Release. Future versions use the same keystore, application ID (`dev.ubs.assistant`) and higher numeric version tags, such as `v0.7.1` or `v0.8.0`.
@@ -103,7 +103,7 @@ The first production release must be signed with your permanent key. Losing that
 ## Network and privacy behavior
 
 - Chat inference is local. Chat history, saved memory and the original Knowledge Vault files remain in the app's local storage.
-- Public Web Context is off by default. When explicitly enabled, only the current prompt text is sent to Wikipedia as a search query and short public extracts are returned to the local model.
+- Public Web Context is on by default for fresh installs. When enabled, only the current prompt text is sent to Wikipedia as a search query and short public extracts are returned to the local model. Turn it off to keep chat prompts off this reference service.
 - Internet access is also used for GitHub release metadata and APK/checksum downloads when the user checks for updates.
 - No third-party AI API key is stored in the app and no hosted model receives full chat history in this build.
 
