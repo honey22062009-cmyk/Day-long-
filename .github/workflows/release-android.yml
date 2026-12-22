@@ -1,0 +1,119 @@
+name: Release UBS Android
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, for example 0.8.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platform-tools"
+
+      - name: Install Android SDK packages
+        run: sdkmanager 'platform-tools' 'platforms;android-37.2' 'build-tools;36.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.3"
+
+      - name: Validate release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            VERSION="${{ inputs.version }}"
+            VERSION="${VERSION#v}"
+          else
+            VERSION="${GITHUB_REF_NAME#v}"
+          fi
+          if [[ ! "$VERSION" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "Version must use semantic versioning, for example 0.8.0." >&2
+            exit 1
+          fi
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          if (( MINOR >= 1000 || PATCH >= 1000 )); then
+            echo "Minor and patch components must be below 1000." >&2
+            exit 1
+          fi
+          VERSION_CODE=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
+          if (( VERSION_CODE < 1 || VERSION_CODE > 2100000000 )); then
+            echo "Version code is outside Android's supported range." >&2
+            exit 1
+          fi
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Restore permanent release keystore
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.UBS_SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${KEYSTORE_BASE64}" ]]; then
+            echo "Missing GitHub secret UBS_SIGNING_KEYSTORE_BASE64." >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ubs-release.jks"
+          test -s "$RUNNER_TEMP/ubs-release.jks"
+          echo "UBS_SIGNING_KEYSTORE=$RUNNER_TEMP/ubs-release.jks" >> "$GITHUB_ENV"
+
+      - name: Build signed release APK
+        env:
+          UBS_SIGNING_STORE_PASSWORD: ${{ secrets.UBS_SIGNING_STORE_PASSWORD }}
+          UBS_SIGNING_KEY_ALIAS: ${{ secrets.UBS_SIGNING_KEY_ALIAS }}
+          UBS_SIGNING_KEY_PASSWORD: ${{ secrets.UBS_SIGNING_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$UBS_SIGNING_STORE_PASSWORD"
+          test -n "$UBS_SIGNING_KEY_ALIAS"
+          test -n "$UBS_SIGNING_KEY_PASSWORD"
+          gradle :app:assembleRelease \
+            -PubVersionName="${{ steps.version.outputs.name }}" \
+            -PubVersionCode="${{ steps.version.outputs.code }}"
+          mkdir -p release-output
+          cp app/build/outputs/apk/release/app-release.apk release-output/ubs-release.apk
+          cd release-output
+          sha256sum ubs-release.apk | awk '{print $1}' > ubs-release.apk.sha256
+          test -s ubs-release.apk
+          test -s ubs-release.apk.sha256
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.name }}
+          name: UBS v${{ steps.version.outputs.name }}
+          generate_release_notes: true
+          files: |
+            release-output/ubs-release.apk
+            release-output/ubs-release.apk.sha256
+
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ubs-release.jks"
