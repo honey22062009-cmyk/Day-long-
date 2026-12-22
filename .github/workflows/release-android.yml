@@ -95,8 +95,8 @@ jobs:
           test -n "$UBS_SIGNING_KEY_ALIAS"
           test -n "$UBS_SIGNING_KEY_PASSWORD"
           gradle :app:assembleRelease \
-            -PubVersionName="${{ steps.version.outputs.name }}" \
-            -PubVersionCode="${{ steps.version.outputs.code }}"
+            -PubsVersionName="${{ steps.version.outputs.name }}" \
+            -PubsVersionCode="${{ steps.version.outputs.code }}"
           mkdir -p release-output
           cp app/build/outputs/apk/release/app-release.apk release-output/ubs-release.apk
           cd release-output
