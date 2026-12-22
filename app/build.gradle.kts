@@ -4,8 +4,8 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-val releaseVersionName = providers.gradleProperty("ubsVersionName").orElse("0.7.0").get()
-val releaseVersionCode = providers.gradleProperty("ubsVersionCode").orElse("7000").get().toInt()
+val releaseVersionName = providers.gradleProperty("ubsVersionName").orElse("0.8.0").get()
+val releaseVersionCode = providers.gradleProperty("ubsVersionCode").orElse("8000").get().toInt()
 
 android {
     namespace = "dev.ubs.assistant"
