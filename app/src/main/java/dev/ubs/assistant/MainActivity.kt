@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
@@ -14,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +65,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -756,22 +762,52 @@ private fun ProfileScreen() {
     val context = LocalContext.current
     var name by rememberSaveable { mutableStateOf(LocalData.loadProfileName(context)) }
     var saved by rememberSaveable { mutableStateOf(false) }
+    var photoRefresh by remember { mutableStateOf(0) }
+    var photoMessage by rememberSaveable { mutableStateOf("") }
+    val photo = remember(photoRefresh) { loadProfilePhoto(context) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching { copyProfilePhoto(context, uri) }
+                .onSuccess {
+                    photoRefresh += 1
+                    photoMessage = "Your photo is saved privately on this tablet."
+                }
+                .onFailure { photoMessage = it.message ?: "Could not save this photo." }
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().padding(top = 18.dp).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text("Your profile", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
-        Text("A simple profile for this device. No artificial assistant avatar or pretend account status.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Text("Your name and photo are stored on this device. Nothing is uploaded.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Box(Modifier.size(62.dp).background(PanelRaised, CircleShape), contentAlignment = Alignment.Center) {
-                Text(name.trim().take(1).uppercase().ifBlank { "U" }, color = MainText, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+            Box(
+                Modifier.size(72.dp).clip(CircleShape).background(PanelRaised)
+                    .clickable { photoPicker.launch("image/*") },
+                contentAlignment = Alignment.Center
+            ) {
+                if (photo != null) {
+                    Image(
+                        bitmap = photo,
+                        contentDescription = "Your profile photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(name.trim().take(1).uppercase().ifBlank { "U" }, color = MainText, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(name.ifBlank { "Personal profile" }, color = MainText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("Stored locally on this tablet", color = Muted, fontSize = 11.sp)
+                Text("Personal account", color = Muted, fontSize = 11.sp)
+                TextButton(onClick = { photoPicker.launch("image/*") }) {
+                    Text(if (photo == null) "ADD PHOTO" else "CHANGE PHOTO", color = MainText, fontSize = 10.sp)
+                }
             }
         }
+        if (photoMessage.isNotBlank()) Text(photoMessage, color = Muted, fontSize = 11.sp)
         SettingsCard("DISPLAY NAME") {
             OutlinedTextField(
                 value = name,
@@ -796,6 +832,46 @@ private fun ProfileScreen() {
             if (saved) Text("Your profile was saved on this device.", color = Green, fontSize = 11.sp)
         }
     }
+}
+
+private fun copyProfilePhoto(context: Context, uri: Uri) {
+    val destination = File(context.filesDir, "ubs-profile-photo")
+    val temporary = File(context.filesDir, "ubs-profile-photo.tmp")
+    val input = context.contentResolver.openInputStream(uri)
+        ?: error("Android could not open the selected photo.")
+    try {
+        var total = 0L
+        input.use { source ->
+            temporary.outputStream().buffered().use { target ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 12L * 1024L * 1024L) { "Choose a profile photo smaller than 12 MB." }
+                    target.write(buffer, 0, count)
+                }
+            }
+        }
+        require(total > 0L) { "The selected photo is empty." }
+        if (destination.exists()) check(destination.delete()) { "Could not replace the old profile photo." }
+        check(temporary.renameTo(destination)) { "Could not save the profile photo." }
+    } catch (error: Exception) {
+        temporary.delete()
+        throw error
+    }
+}
+
+private fun loadProfilePhoto(context: Context): ImageBitmap? {
+    val file = File(context.filesDir, "ubs-profile-photo")
+    if (!file.exists()) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.absolutePath, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeFile(file.absolutePath, options)?.asImageBitmap()
 }
 
 @Composable
