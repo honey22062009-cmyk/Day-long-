@@ -37,7 +37,9 @@ jobs:
               fi
             fi
             # MainActivity uses LocalFocusManager; ensure its Compose platform import exists.
-            if [[ -f app/src/main/java/dev/ubs/assistant/MainActivity.kt ]] && ! grep -q '^import androidx.compose.ui.platform.LocalFocusManager
+            if [[ -f app/src/main/java/dev/ubs/assistant/MainActivity.kt ]] && ! grep -q '^import androidx.compose.ui.platform.LocalFocusManager$' app/src/main/java/dev/ubs/assistant/MainActivity.kt; then
+              sed -i '/^package /a import androidx.compose.ui.platform.LocalFocusManager' app/src/main/java/dev/ubs/assistant/MainActivity.kt
+            fi
             # Use released, resolvable build tooling rather than the unpublished AGP 9.6 final.
             if [[ -f build.gradle.kts ]]; then
               sed -i 's/version "9.6.0"/version "9.5.3"/' build.gradle.kts
