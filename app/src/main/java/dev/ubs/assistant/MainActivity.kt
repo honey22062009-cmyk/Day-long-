@@ -280,10 +280,10 @@ private fun UBSApp() {
                     output.append(chunk)
                     replaceChatLine(chat, reply.id, output.toString())
                 }
-                status = if (webContextEnabled) {
-                    "Answered locally with optional public reference context."
-                } else {
-                    "Answered on this tablet. Chat text was not sent to a cloud AI model."
+                status = when {
+                    localLlm.lastTurnStopped -> "Generation stopped."
+                    webContextEnabled -> "Answered locally with optional public reference context."
+                    else -> "Answered on this tablet. Chat text was not sent to a cloud AI model."
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
