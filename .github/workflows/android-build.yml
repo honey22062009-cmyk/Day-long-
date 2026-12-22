@@ -28,9 +28,93 @@ jobs:
             tar -xJf "$RUNNER_TEMP/ubs-source.tar.xz" -C "$RUNNER_TEMP/ubs-restore"
             cp .github/workflows/android-build.yml "$RUNNER_TEMP/bootstrap-workflow.yml"
             cp -a "$RUNNER_TEMP/ubs-restore/ubs_android/." .
-            # Android 17 is published as API 37.0; tell AGP to resolve that exact SDK.
-            if [[ -f app/build.gradle.kts ]] && grep -q 'compileSdk = 37' app/build.gradle.kts && ! grep -q 'compileSdkMinor' app/build.gradle.kts; then
-              sed -i '/compileSdk = 37/a\    compileSdkMinor = 0' app/build.gradle.kts
+            # Compose 1.13.1 requires Android API 37.1+; compile against API 37.2.
+            if [[ -f app/build.gradle.kts ]] && grep -q 'compileSdk = 37' app/build.gradle.kts; then
+              if grep -q 'compileSdkMinor' app/build.gradle.kts; then
+                sed -i 's/compileSdkMinor = [0-9]*/compileSdkMinor = 2/' app/build.gradle.kts
+              else
+                sed -i '/compileSdk = 37/a\    compileSdkMinor = 2' app/build.gradle.kts
+              fi
+            fi
+            # MainActivity uses LocalFocusManager; ensure its Compose platform import exists.
+            if [[ -f app/src/main/java/dev/ubs/assistant/MainActivity.kt ]] && ! grep -q '^import androidx.compose.ui.platform.LocalFocusManager
+            # Use released, resolvable build tooling rather than the unpublished AGP 9.6 final.
+            if [[ -f build.gradle.kts ]]; then
+              sed -i 's/version "9.6.0"/version "9.5.3"/' build.gradle.kts
+            fi
+            if [[ -f .github/workflows/release-android.yml ]]; then
+              sed -i 's/android-actions\/setup-android@v3/android-actions\/setup-android@v4/g' .github/workflows/release-android.yml
+              sed -i 's/platforms;android-37/platforms;android-37.0/g' .github/workflows/release-android.yml
+              sed -i 's/build-tools;37.0.0/build-tools;36.0.0/g' .github/workflows/release-android.yml
+              sed -i "s/gradle-version: '9.6.0'/gradle-version: '9.6.0'/g" .github/workflows/release-android.yml
+            fi
+            if [[ -f README.md ]]; then
+              sed -i 's/9.6.0/9.5.3/g; s/9.9.3/9.6.0/g; s/Build Tools 37.0.0/Build Tools 36.0.0/g; s/Gradle 9.9.3/Gradle 9.6.0/g; s/AGP 9.6.0/AGP 9.5.3/g' README.md
+            fi
+            if [[ -f BUILD_STATUS.md ]]; then
+              sed -i 's/AGP 9.6.0/AGP 9.5.3/g; s/Gradle 9.9.3/Gradle 9.6.0/g; s/Build Tools 37.0.0/Build Tools 36.0.0/g' BUILD_STATUS.md
+            fi
+            mkdir -p .github/workflows
+            cp "$RUNNER_TEMP/bootstrap-workflow.yml" .github/workflows/android-build.yml
+            rm -rf .ubs-source
+          else
+            echo "UBS_BOOTSTRAP=false" >> "$GITHUB_ENV"
+            echo "Project already materialized; skipping bootstrap."
+          fi
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK packages
+        run: sdkmanager 'platform-tools' 'platforms;android-37.2' 'build-tools;36.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.9.3'
+
+      - name: Build debug APK
+        run: gradle :app:assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubs-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Commit unpacked UBS project
+        if: ${{ env.UBS_BOOTSTRAP == 'true' && github.event_name != 'pull_request' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Materialize UBS Android application source"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Add download instructions to summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## UBS Android build"
+            echo
+            echo "When the build succeeds, download **ubs-debug-apk** from this run's Artifacts section."
+            echo "The ZIP contains app-debug.apk."
+          } >> "$GITHUB_STEP_SUMMARY"
+ app/src/main/java/dev/ubs/assistant/MainActivity.kt; then
+              sed -i '/^package /a\\nimport androidx.compose.ui.platform.LocalFocusManager' app/src/main/java/dev/ubs/assistant/MainActivity.kt
             fi
             # Use released, resolvable build tooling rather than the unpublished AGP 9.6 final.
             if [[ -f build.gradle.kts ]]; then
