@@ -77,6 +77,9 @@ object ModelBootstrap {
 
             var received = 0L
             var lastReported = 0L
+            withContext(Dispatchers.Main.immediate) {
+                onProgress(0L, declaredLength)
+            }
             BufferedInputStream(connection.inputStream).use { input ->
                 temporary.outputStream().buffered().use { output ->
                     val buffer = ByteArray(1024 * 1024)
