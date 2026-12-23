@@ -1,5 +1,7 @@
 # UBS — Unified Brain System
 
+**Current source/build:** v0.9.2 · versionCode 9002 · Android debug APK build passed in GitHub Actions run #49.
+
 ## Download the application
 
 [**Open the latest UBS Android build on GitHub Actions**](https://github.com/honey22062009-cmyk/Day-long-/actions/workflows/android-build.yml). After the first successful build, open the newest green run and download the **`ubs-debug-apk`** artifact from its Artifacts section. The artifact ZIP contains `app-debug.apk`. This debug APK is for first-install testing; it is not the permanent signed update channel.
@@ -10,12 +12,12 @@ UBS is a native Android assistant project for a Samsung Galaxy Tab A9+ with 8 GB
 
 ## What the app currently does
 
-- Tablet-first warm-graphite chat workspace inspired by familiar chat apps: UBS branding in the top-left, a persistent left sidebar, New chat, searchable chat history, and dedicated Voice, Knowledge, Memory, Device Actions, Settings and personal Profile sections. The local profile supports a display name and a user-selected photo.
+- Tablet-first pitch-black graphite workspace with moss-green accents, a persistent left sidebar, searchable chat history, and dedicated Voice, Knowledge, Memory, Device Actions, Settings and Profile sections. The launch screen animates the UBS mark and name before the workspace fades in; tab changes use short slide-and-fade transitions. The local profile supports a display name and a user-selected photo.
 - Stores separate conversations locally and migrates an older single-chat history on first launch.
 - On first launch, UBS automatically downloads the public Apache-2.0 `Qwen3-4B` LiteRT-LM model over Wi-Fi (about 2.12 GiB), stores it in app-private storage and loads it. Users do not need to find or manually import an LLM file. A compatible model can still be imported manually from Settings.
 - Uses one Kotlin `LocalLlm` entry point for local streaming inference.
-- Uses a clearer tablet-first visual hierarchy with layered graphite surfaces, readable sans-serif typography, raised action tiles, and a prominent model setup panel with live byte count, percentage, transfer speed and estimated remaining time.
-- Shows the difference between GitHub Actions debug artifacts and signed GitHub Release updates; the updater explains when no signed release is published instead of presenting an opaque HTTP error. It supports a user-visible Stop button, a Deep think request toggle, GPU-to-CPU fallback, a CPU-only setting, a local calculator tool, and engine timing diagnostics. When native generation is cancelled, the poisoned LiteRT-LM conversation is replaced before the next prompt.
+- Uses a consistent sans-serif type system, animated sidebar selection, refined chat bubbles, animated tab transitions, and a model setup panel with live byte count, percentage, transfer speed and estimated remaining time.
+- Shows the difference between GitHub Actions debug artifacts and signed GitHub Release updates; the updater explains when no signed release is published instead of presenting an opaque HTTP error. It supports a user-visible Stop button, a Deep think request toggle, GPU-to-CPU fallback, a CPU-only setting, engine timing diagnostics. New chats receive a neutral seed exchange and the optional tool schema is omitted from native prompt templates to avoid model-specific type mismatches. Failed turns preserve the visible transcript and rebuild the native conversation.
 - Keeps chat history, saved memory, and imported documents in app-private storage.
 - Imports `.txt`, `.md` and `.json` text files into a private Knowledge Vault. UBS retrieves relevant passages locally and supplies them to the on-device model.
 - Optional **Public Web Context** retrieves short article extracts from Wikipedia's public MediaWiki API. Only the current prompt text is sent as a search query; the local model still generates the answer on the tablet. This is not general web search, not live-news coverage, and not a cloud AI model. It is **off by default** and can be switched on in Settings when you choose to use external reference lookup.
@@ -38,7 +40,7 @@ The project uses the current published LiteRT-LM Android artifact:
 implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 ```
 
-The current Kotlin streaming API is `sendMessageStream`. LiteRT-LM documentation describes `.litertlm` models and CPU/GPU backends. UBS provisions the 2.12 GiB Qwen3-4B (4 billion parameters) LiteRT-LM file on first launch when Wi-Fi is available, then stores it in app-private storage. The download checks available storage and validates the downloaded file size before loading. Manual import remains available as an advanced option. Actual load success, speed, battery use and thermals still require physical testing on the Galaxy Tab A9+.
+The current Kotlin streaming API is `sendMessageStream`. LiteRT-LM documents `.litertlm` models and CPU/GPU backends. UBS provisions the 2.12 GiB mixed-INT4 Qwen3-4B model (4 billion parameters) over Wi-Fi, then stores it in app-private storage. Its model context is 4,096 tokens; UBS caps the active context at 3,072 tokens to reduce memory pressure. The downloader checks for about 3 GB of free storage and validates the downloaded file size before loading. Manual import remains available. Actual load success, speed, battery use and thermals still require physical testing on the Galaxy Tab A9+.
 
 Useful references:
 
@@ -65,7 +67,7 @@ The debug variant has the `.debug` application ID suffix and a debug signing key
 
 ## Build workflows
 
-- `.github/workflows/android-build.yml` builds a debug APK on pushes, pull requests and manual workflow runs. The artifact is retained for 14 days.
+- `.github/workflows/android-build.yml` builds a debug APK on pushes, pull requests and manual workflow runs. The artifact is retained for 30 days.
 - `.github/workflows/release-android.yml` builds a signed APK and publishes GitHub Release assets when a semantic version tag such as `v0.9.2` is pushed (or manually dispatched with a version).
 
 The source is published in the selected GitHub repository. The first successful debug build is downloadable from the Actions link above; a signed production release still requires the permanent keystore secrets described below.
