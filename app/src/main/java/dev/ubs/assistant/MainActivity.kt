@@ -14,10 +14,24 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,6 +86,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Brush
@@ -84,21 +100,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
-private val Ink = Color(0xFF0D0C0B)
-private val SidebarInk = Color(0xFF171512)
-private val Panel = Color(0xFF201D19)
-private val PanelRaised = Color(0xFF2C2721)
-private val Line = Color(0xFF4A4137)
-private val Accent = Color(0xFFE7D1B6)
-private val MainText = Color(0xFFF5F0E8)
-private val Muted = Color(0xFFB8AA9A)
-private val Warning = Color(0xFFE7B17D)
-private val Green = Color(0xFFBFD0AD)
+private val Ink = Color(0xFF080A08)
+private val SidebarInk = Color(0xFF101410)
+private val Panel = Color(0xFF151A16)
+private val PanelRaised = Color(0xFF1F271F)
+private val Line = Color(0xFF303B31)
+private val Accent = Color(0xFFC9F28F)
+private val MainText = Color(0xFFF2F6EF)
+private val Muted = Color(0xFF9BA69B)
+private val Warning = Color(0xFFF0BD78)
+private val Green = Color(0xFFA8E39A)
 
 private val UbsTypography = Typography().let { base ->
     val sans = FontFamily.SansSerif
@@ -124,12 +141,96 @@ private val UbsTypography = Typography().let { base ->
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = android.graphics.Color.rgb(8, 10, 8)
+        window.navigationBarColor = android.graphics.Color.rgb(8, 10, 8)
         setContent { UBSApp() }
     }
 }
 
 @Composable
 private fun UBSApp() {
+    var entered by rememberSaveable { mutableStateOf(false) }
+    AnimatedContent(
+        targetState = entered,
+        transitionSpec = {
+            if (targetState) {
+                (fadeIn(tween(420, easing = FastOutSlowInEasing)) +
+                    scaleIn(initialScale = 0.985f, animationSpec = tween(420))) togetherWith
+                    fadeOut(tween(220))
+            } else {
+                fadeIn(tween(180)) togetherWith fadeOut(tween(180))
+            }
+        },
+        label = "ubs-entry-transition"
+    ) { ready ->
+        if (ready) UBSWorkspace() else UBSSplashScreen { entered = true }
+    }
+}
+
+@Composable
+private fun UBSSplashScreen(onFinished: () -> Unit) {
+    val logoScale = remember { Animatable(0.76f) }
+    val logoAlpha = remember { Animatable(0f) }
+    val ringProgress = remember { Animatable(0f) }
+    val titleAlpha = remember { Animatable(0f) }
+    val subtitleAlpha = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) {
+        logoAlpha.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+        logoScale.animateTo(1.10f, spring(dampingRatio = 0.56f, stiffness = 280f))
+        logoScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = 330f))
+        ringProgress.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+        delay(100)
+        titleAlpha.animateTo(1f, tween(360, easing = FastOutSlowInEasing))
+        subtitleAlpha.animateTo(1f, tween(260))
+        delay(760)
+        onFinished()
+    }
+
+    Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(Color(0xFF182319), Ink)))) {
+        Canvas(Modifier.fillMaxSize()) {
+            val radius = size.minDimension * 0.25f
+            drawCircle(color = Accent.copy(alpha = 0.055f), radius = radius * 1.55f)
+            drawCircle(color = Accent.copy(alpha = 0.28f * ringProgress.value), radius = radius * ringProgress.value, style = Stroke(width = 2.dp.toPx()))
+        }
+        Column(
+            Modifier.align(Alignment.Center).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                Modifier.size(116.dp)
+                    .graphicsLayer(alpha = logoAlpha.value, scaleX = logoScale.value, scaleY = logoScale.value)
+                    .clip(RoundedCornerShape(32.dp))
+                    .background(Brush.linearGradient(listOf(Accent, Color(0xFF88A96F))))
+                    .border(1.dp, Accent.copy(alpha = 0.55f), RoundedCornerShape(32.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("U", color = Ink, fontSize = 72.sp, fontWeight = FontWeight.Black)
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "UBS", color = MainText, fontSize = 36.sp, fontWeight = FontWeight.Black, letterSpacing = 8.sp,
+                modifier = Modifier.graphicsLayer(alpha = titleAlpha.value, translationY = (1f - titleAlpha.value) * 12f)
+            )
+            Text(
+                "UNIFIED BRAIN SYSTEM", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = 2.2.sp,
+                modifier = Modifier.graphicsLayer(alpha = subtitleAlpha.value, translationY = (1f - subtitleAlpha.value) * 8f)
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).background(Accent, CircleShape))
+                Spacer(Modifier.width(8.dp))
+                Text("PRIVATE  ·  ON-DEVICE AI", color = Muted, fontSize = 9.sp, letterSpacing = 1.6.sp,
+                    modifier = Modifier.graphicsLayer(alpha = subtitleAlpha.value))
+            }
+        }
+    }
+}
+
+@Composable
+private fun UBSWorkspace() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -204,7 +305,7 @@ private fun UBSApp() {
         if (busy) return
         if (!ModelBootstrap.isWifiConnected(context)) {
             modelSetupStep = "WAITING_FOR_WIFI"
-            status = "Connect to Wi-Fi before downloading the 1.73 GB starter model."
+            status = "Connect to Wi-Fi before downloading the ${ModelBootstrap.APPROX_SIZE} Qwen3-4B model."
             return
         }
         scope.launch {
@@ -244,6 +345,7 @@ private fun UBSApp() {
                     history = chat.toList(),
                     memory = memoryText
                 )
+                removeLegacyModel(context)
                 modelSetupStep = "READY"
             } catch (error: Exception) {
                 modelSetupStep = "ERROR"
@@ -265,6 +367,7 @@ private fun UBSApp() {
                 modelSetupStep = "LOADING"
                 status = "Model imported. Loading it into memory…"
                 status = localLlm.load(copied.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
+                removeLegacyModel(context)
                 modelSetupStep = "READY"
             } catch (error: Exception) {
                 modelSetupStep = "ERROR"
@@ -293,6 +396,7 @@ private fun UBSApp() {
             status = "Loading your personal model into memory…"
             try {
                 status = localLlm.load(existing.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
+                removeLegacyModel(context)
                 modelSetupStep = "READY"
             } catch (error: Exception) {
                 modelSetupStep = "ERROR"
@@ -360,7 +464,8 @@ private fun UBSApp() {
             } catch (error: Exception) {
                 replaceChatLine(chat, reply.id, "UBS couldn't answer: ${error.message ?: "unknown error"}")
                 status = "Local model error: ${error.message ?: "unknown error"}"
-                runCatching { localLlm.newChat() }
+                // Preserve the transcript and rebuild the native conversation after a failed turn.
+                runCatching { localLlm.restoreChat(chat.dropLast(1), memoryText) }
             } finally {
                 saveActiveThread()
                 streaming = false
@@ -495,6 +600,7 @@ private fun UBSApp() {
                                 modelSetupStep = "LOADING"
                                 try {
                                     status = localLlm.load(file.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
+                                    removeLegacyModel(context)
                                     modelSetupStep = "READY"
                                 } catch (error: Exception) {
                                     modelSetupStep = "ERROR"
@@ -567,6 +673,7 @@ private fun UBSApp() {
                                 modelSetupStep = "LOADING"
                                 try {
                                     status = localLlm.load(file.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
+                                    removeLegacyModel(context)
                                     modelSetupStep = "READY"
                                 } catch (error: Exception) {
                                     modelSetupStep = "ERROR"
@@ -600,7 +707,7 @@ private fun Sidebar(
     modifier: Modifier = Modifier
 ) {
     val profileContext = LocalContext.current
-    Column(modifier.background(Brush.verticalGradient(listOf(Color(0xFF211C16), SidebarInk, Color(0xFF11100E)))).padding(horizontal = 14.dp, vertical = 16.dp)) {
+    Column(modifier.background(Brush.verticalGradient(listOf(Color(0xFF171D17), SidebarInk, Color(0xFF0B100C)))).padding(horizontal = 14.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, bottom = 18.dp)) {
             Box(Modifier.size(30.dp).background(Accent, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                 Text("U", color = Ink, fontWeight = FontWeight.Black, fontSize = 17.sp)
@@ -683,14 +790,19 @@ private fun Sidebar(
 
 @Composable
 private fun SidebarItem(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
+    val itemColor by animateColorAsState(if (selected) Panel else Color.Transparent, tween(180), label = "sidebar-item-background")
+    val contentColor by animateColorAsState(if (selected) MainText else Muted, tween(180), label = "sidebar-item-content")
+    val iconColor by animateColorAsState(if (selected) Accent else Muted, tween(180), label = "sidebar-item-icon")
     Surface(
-        color = if (selected) Panel else Color.Transparent,
-        shape = RoundedCornerShape(10.dp),
+        color = itemColor,
+        shape = RoundedCornerShape(11.dp),
         modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp).clickable(onClick = onClick)
     ) {
         Row(Modifier.padding(horizontal = 11.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(icon, color = if (selected) Accent else Muted, fontSize = 16.sp, modifier = Modifier.width(23.dp))
-            Text(label, color = if (selected) MainText else Muted, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Box(Modifier.width(3.dp).height(18.dp).clip(CircleShape).background(if (selected) Accent else Color.Transparent))
+            Spacer(Modifier.width(8.dp))
+            Text(icon, color = iconColor, fontSize = 16.sp, modifier = Modifier.width(23.dp))
+            Text(label, color = contentColor, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
         }
     }
 }
@@ -712,7 +824,7 @@ private fun MainWorkspace(
     updatesRepo: String, onUpdatesRepo: (String) -> Unit, updateStatus: String, updateBusy: Boolean,
     availableUpdate: UpdateRelease?, onCheckUpdates: () -> Unit, onInstallUpdate: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17130F), Ink, Color(0xFF090908)))).padding(horizontal = 26.dp, vertical = 18.dp)) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF101610), Ink, Color(0xFF070A08)))).padding(horizontal = 26.dp, vertical = 18.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(when (activeTab) {
@@ -748,8 +860,17 @@ private fun MainWorkspace(
                 )
             }
         }
-        when (activeTab) {
-            "CHAT" -> ChatScreen(
+        AnimatedContent(
+            targetState = activeTab,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            transitionSpec = {
+                (fadeIn(tween(240, easing = FastOutSlowInEasing)) + slideInVertically(initialOffsetY = { it / 24 })) togetherWith
+                    (fadeOut(tween(160)) + slideOutVertically(targetOffsetY = { -it / 28 }))
+            },
+            label = "ubs-workspace-tab-transition"
+        ) { tab ->
+            when (tab) {
+                "CHAT" -> ChatScreen(
                 chat = chat, input = input, onInputChange = onInputChange, onSend = onSend,
                 busy = busy, streaming = streaming, firstTokenReceived = firstTokenReceived,
                 onStop = onStop, localReady = localReady, onSetupModel = onSetupModel,
@@ -770,6 +891,7 @@ private fun MainWorkspace(
                 engineLoadTimeMs = engineLoadTimeMs, firstTokenTimeMs = firstTokenTimeMs,
                 responseTimeMs = responseTimeMs, responseWordCount = responseWordCount
             )
+            }
         }
     }
 }
@@ -795,7 +917,7 @@ private fun ChatScreen(
                 Column(
                     Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(top = 42.dp, start = 12.dp, end = 12.dp)
                         .clip(RoundedCornerShape(28.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF30271F), Color(0xFF211C17), Color(0xFF181512))))
+                        .background(Brush.linearGradient(listOf(Color(0xFF1E281F), Color(0xFF141B15), Color(0xFF0D120E))))
                         .padding(horizontal = 28.dp, vertical = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -804,15 +926,15 @@ private fun ChatScreen(
                         Text("U", color = Accent, fontSize = 27.sp, fontWeight = FontWeight.Black)
                     }
                     Text("What’s on your mind?", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
-                    Text("A personal assistant that keeps your chats and saved notes on this device.\nYour starter model is set up automatically on Wi-Fi.",
-                        color = Muted, fontSize = 14.sp, lineHeight = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text("A private AI workspace powered by a 4-billion-parameter local model. Your conversations and saved notes stay on this tablet.",
+                        color = Muted, fontSize = 14.sp, lineHeight = 19.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
                     if (!localReady && !busy) {
                         Button(
                             onClick = onSetupModel,
                             colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)
                         ) {
-                            Text("Set up UBS model · 1.73 GB", fontWeight = FontWeight.SemiBold)
+                            Text("Set up Qwen3-4B · ${ModelBootstrap.APPROX_SIZE}", fontWeight = FontWeight.SemiBold)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -886,7 +1008,7 @@ private fun ChatScreen(
 private fun SuggestionCard(title: String, subtitle: String, onClick: () -> Unit) {
     Surface(
         color = PanelRaised,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF51463A)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF354437)),
         shape = RoundedCornerShape(16.dp),
         tonalElevation = 4.dp,
         shadowElevation = 8.dp,
@@ -910,11 +1032,12 @@ private fun ChatMessage(line: ChatLine) {
             Spacer(Modifier.width(10.dp))
         }
         Surface(
-            color = if (isUser) PanelRaised else Color.Transparent,
-            shape = RoundedCornerShape(if (isUser) 17.dp else 0.dp),
+            color = if (isUser) Accent else Panel,
+            shape = RoundedCornerShape(if (isUser) 18.dp else 15.dp),
+            border = if (isUser) null else androidx.compose.foundation.BorderStroke(1.dp, Line),
             modifier = Modifier.widthIn(max = 740.dp).fillMaxWidth(if (isUser) 0.82f else 0.91f)
         ) {
-            Text(line.text.ifBlank { " " }, color = MainText, fontSize = 15.sp, lineHeight = 20.sp,
+            Text(line.text.ifBlank { " " }, color = if (isUser) Ink else MainText, fontSize = 15.sp, lineHeight = 20.sp,
                 modifier = Modifier.padding(horizontal = if (isUser) 14.dp else 0.dp, vertical = if (isUser) 11.dp else 1.dp))
         }
     }
@@ -1127,6 +1250,11 @@ private fun SettingsScreen(
             }
             Text("Import a compatible .litertlm model file. A compact quantised model is the practical starting point for this tablet. UBS does not train a large language model from scratch on-device.", color = Muted, fontSize = 12.sp, lineHeight = 15.sp)
         }
+        SettingsCard("MODEL CAPABILITY") {
+            Text("Qwen3-4B · 4 billion parameters · mixed INT4 quantisation", color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text("The model download is about 2.12 GiB and supports a 4,096-token model context. UBS caps the working context at 3,072 tokens to reduce memory pressure on this 8 GB tablet.", color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
+            Text("A larger model can improve answer quality, but it is not automatically faster. Normal mode keeps extra reasoning off; Deep Think is available when needed. Actual speed and stability depend on free RAM, GPU support and temperature.", color = Warning, fontSize = 12.sp, lineHeight = 16.sp)
+        }
         SettingsCard("ENGINE BACKEND") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -1209,7 +1337,7 @@ private fun ModelSetupProgressCard(
     } else 0f
 
     val title = when (step) {
-        "DOWNLOADING" -> "Downloading SmolLM2 1.7B"
+        "DOWNLOADING" -> "Downloading Qwen3-4B · 4B parameters"
         "LOADING" -> "Loading the model into memory"
         "IMPORTING" -> "Importing your local model"
         "WAITING_FOR_WIFI" -> "Wi-Fi connection required"
@@ -1220,7 +1348,7 @@ private fun ModelSetupProgressCard(
         "DOWNLOADING" -> "One-time download · saved to private storage · chat stays on this device"
         "LOADING" -> "Download complete. UBS is preparing the model runtime and loading model weights."
         "IMPORTING" -> "Copying the selected model into UBS private storage."
-        "WAITING_FOR_WIFI" -> "Connect to Wi-Fi, then retry the 1.73 GB starter model download."
+        "WAITING_FOR_WIFI" -> "Connect to Wi-Fi, then retry the ${ModelBootstrap.APPROX_SIZE} Qwen3-4B download."
         "ERROR" -> "The model could not be prepared. Read the app status below, then retry."
         else -> "Preparing the on-device language model."
     }
@@ -1229,10 +1357,10 @@ private fun ModelSetupProgressCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = Panel),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF5A4B3C)),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF354437)),
         elevation = CardDefaults.cardElevation(defaultElevation = 9.dp)
     ) {
-        Box(Modifier.background(Brush.linearGradient(listOf(Color(0xFF352A20), Panel, Color(0xFF1A1714))))) {
+        Box(Modifier.background(Brush.linearGradient(listOf(Color(0xFF202A21), Panel, Color(0xFF101610))))) {
             Column(
                 Modifier.fillMaxWidth().padding(19.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1266,13 +1394,13 @@ private fun ModelSetupProgressCard(
                             progress = fraction,
                             modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
                             color = Accent,
-                            trackColor = Color(0xFF494037)
+                            trackColor = Color(0xFF2B382D)
                         )
                     } else {
                         LinearProgressIndicator(
                             modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
                             color = Accent,
-                            trackColor = Color(0xFF494037)
+                            trackColor = Color(0xFF2B382D)
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1284,7 +1412,7 @@ private fun ModelSetupProgressCard(
                             fontWeight = FontWeight.Medium
                         )
                         Spacer(Modifier.weight(1f))
-                        Text("Approx. 1.73 GB", color = Muted, fontSize = 11.sp)
+                        Text("Approx. ${ModelBootstrap.APPROX_SIZE}", color = Muted, fontSize = 11.sp)
                     }
                     val speedLabel = if (speedBytesPerSecond > 0L) {
                         val remaining = if (totalBytes > downloadedBytes) totalBytes - downloadedBytes else 0L
@@ -1297,7 +1425,7 @@ private fun ModelSetupProgressCard(
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
                         color = Accent,
-                        trackColor = Color(0xFF494037)
+                        trackColor = Color(0xFF2B382D)
                     )
                     Text(
                         "This step can take a while on a tablet. Keep UBS open while the runtime loads.",
@@ -1415,8 +1543,9 @@ private fun replaceChatLine(chat: MutableList<ChatLine>, id: String, text: Strin
 }
 
 private fun copyModel(context: Context, uri: Uri): File {
-    val destination = File(context.noBackupFilesDir, "ubs-local-model.litertlm")
-    val temp = File(context.noBackupFilesDir, "ubs-local-model.litertlm.tmp")
+    val destination = ModelBootstrap.modelFile(context)
+    val temp = File(context.noBackupFilesDir, "ubs-qwen3-4b.litertlm.tmp")
+    val backup = File(context.noBackupFilesDir, "ubs-qwen3-4b.litertlm.bak")
     val maxModelBytes = 2_500_000_000L
     val reserveBytes = 300_000_000L
     val availableBytes = StatFs(context.noBackupFilesDir.absolutePath).availableBytes
@@ -1440,17 +1569,27 @@ private fun copyModel(context: Context, uri: Uri): File {
             }
         }
         require(temp.length() > 10_000_000L) { "The selected file is too small to be a model." }
-        if (destination.exists()) check(destination.delete()) { "Could not replace the previous model file." }
-        check(temp.renameTo(destination)) { "Could not move the imported model into private storage." }
+        if (backup.exists()) backup.delete()
+        if (destination.exists()) check(destination.renameTo(backup)) { "Could not preserve the previous model file." }
+        if (!temp.renameTo(destination)) {
+            if (backup.exists()) backup.renameTo(destination)
+            error("Could not move the imported model into private storage.")
+        }
+        backup.delete()
         return destination
     } catch (error: Exception) {
         temp.delete()
+        if (!destination.exists() && backup.exists()) backup.renameTo(destination)
         throw error
     }
 }
 
 private fun findModel(context: Context): File? = ModelBootstrap.modelFile(context)
     .takeIf { it.exists() && it.length() > 1_500_000_000L }
+
+private fun removeLegacyModel(context: Context) {
+    runCatching { File(context.noBackupFilesDir, "ubs-local-model.litertlm").delete() }
+}
 
 private fun totalRamGb(context: Context): Double {
     val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager

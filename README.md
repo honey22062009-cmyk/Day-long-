@@ -12,7 +12,7 @@ UBS is a native Android assistant project for a Samsung Galaxy Tab A9+ with 8 GB
 
 - Tablet-first warm-graphite chat workspace inspired by familiar chat apps: UBS branding in the top-left, a persistent left sidebar, New chat, searchable chat history, and dedicated Voice, Knowledge, Memory, Device Actions, Settings and personal Profile sections. The local profile supports a display name and a user-selected photo.
 - Stores separate conversations locally and migrates an older single-chat history on first launch.
-- On first launch, UBS automatically downloads the public Apache-2.0 `SmolLM2-1.7B-Instruct` LiteRT-LM model over Wi-Fi (about 1.73 GB), stores it in app-private storage and loads it. Users do not need to find or manually import an LLM file. A compatible model can still be imported manually from Settings.
+- On first launch, UBS automatically downloads the public Apache-2.0 `Qwen3-4B` LiteRT-LM model over Wi-Fi (about 2.12 GiB), stores it in app-private storage and loads it. Users do not need to find or manually import an LLM file. A compatible model can still be imported manually from Settings.
 - Uses one Kotlin `LocalLlm` entry point for local streaming inference.
 - Uses a clearer tablet-first visual hierarchy with layered graphite surfaces, readable sans-serif typography, raised action tiles, and a prominent model setup panel with live byte count, percentage, transfer speed and estimated remaining time.
 - Shows the difference between GitHub Actions debug artifacts and signed GitHub Release updates; the updater explains when no signed release is published instead of presenting an opaque HTTP error. It supports a user-visible Stop button, a Deep think request toggle, GPU-to-CPU fallback, a CPU-only setting, a local calculator tool, and engine timing diagnostics. When native generation is cancelled, the poisoned LiteRT-LM conversation is replaced before the next prompt.
@@ -24,7 +24,7 @@ UBS is a native Android assistant project for a Samsung Galaxy Tab A9+ with 8 GB
 
 ## What is not included
 
-- **UBS is not a newly pre-trained foundation model.** It uses the published SmolLM2 1.7B Instruct weights as its starting model, with UBS assistant instructions, personal memory and local document retrieval layered on top. The app does not claim that retrieval or web lookups retrain model weights.
+- **UBS is not a newly pre-trained foundation model.** It uses the published Qwen3-4B (4 billion parameters) weights as its starting model, with UBS assistant instructions, personal memory and local document retrieval layered on top. The app does not claim that retrieval or web lookups retrain model weights.
 - **No continuous online training.** Reading pages or importing documents does not alter model weights. Personal documents are handled through retrieval and prompt context (RAG), not fine-tuning.
 - **No cloud LLM integration.** This build does not include an AI-provider API key field or send chat transcripts to a hosted model. Gemini Developer API is intentionally excluded: its current terms require API users to be 18+ and prohibit API clients likely to be accessed by under-18 users. No age-gate workaround is included.
 - **No native audio-to-audio voice model yet.** The Voice page clearly marks this as unavailable. It does not substitute ordinary Android text-to-speech for the requested realistic voice model.
@@ -38,7 +38,7 @@ The project uses the current published LiteRT-LM Android artifact:
 implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")
 ```
 
-The current Kotlin streaming API is `sendMessageStream`. LiteRT-LM documentation describes `.litertlm` models and CPU/GPU backends. UBS provisions the 1.73 GB SmolLM2 1.7B Instruct LiteRT-LM file on first launch when Wi-Fi is available, then stores it in app-private storage. The download checks available storage and validates the downloaded file size before loading. Manual import remains available as an advanced option. Actual load success, speed, battery use and thermals still require physical testing on the Galaxy Tab A9+.
+The current Kotlin streaming API is `sendMessageStream`. LiteRT-LM documentation describes `.litertlm` models and CPU/GPU backends. UBS provisions the 2.12 GiB Qwen3-4B (4 billion parameters) LiteRT-LM file on first launch when Wi-Fi is available, then stores it in app-private storage. The download checks available storage and validates the downloaded file size before loading. Manual import remains available as an advanced option. Actual load success, speed, battery use and thermals still require physical testing on the Galaxy Tab A9+.
 
 Useful references:
 
@@ -66,7 +66,7 @@ The debug variant has the `.debug` application ID suffix and a debug signing key
 ## Build workflows
 
 - `.github/workflows/android-build.yml` builds a debug APK on pushes, pull requests and manual workflow runs. The artifact is retained for 14 days.
-- `.github/workflows/release-android.yml` builds a signed APK and publishes GitHub Release assets when a semantic version tag such as `v0.9.1` is pushed (or manually dispatched with a version).
+- `.github/workflows/release-android.yml` builds a signed APK and publishes GitHub Release assets when a semantic version tag such as `v0.9.2` is pushed (or manually dispatched with a version).
 
 The source is published in the selected GitHub repository. The first successful debug build is downloadable from the Actions link above; a signed production release still requires the permanent keystore secrets described below.
 
@@ -93,11 +93,11 @@ Android accepts an APK update only when the application ID is the same, the sign
 4. Push the source, then create and push the first release tag:
 
    ```bash
-   git tag v0.9.1
-   git push origin v0.9.1
+   git tag v0.9.2
+   git push origin v0.9.2
    ```
 
-5. Install the signed `ubs-release.apk` from that GitHub Release. Future versions use the same keystore, application ID (`dev.ubs.assistant`) and higher numeric version tags, such as `v0.7.1` or `v0.9.1`.
+5. Install the signed `ubs-release.apk` from that GitHub Release. Future versions use the same keystore, application ID (`dev.ubs.assistant`) and higher numeric version tags, such as `v0.7.1` or `v0.9.2`.
 
 6. In UBS → Settings & Updates, enter the repository as `owner/repository`, select **Check Updates**, and then **Update Now** when an update is found. UBS verifies the SHA-256 file and opens Android's installer. Android requires user confirmation; the app cannot silently bypass it.
 
@@ -118,7 +118,7 @@ The tablet's 8 GB figure refers to RAM, not storage. Android and other applicati
 
 - Application ID: `dev.ubs.assistant`
 - App label: `UBS`
-- Version: `0.9.1` / versionCode `9001`
+- Version: `0.9.2` / versionCode `9002`
 - Minimum Android: API 26
 - Compile SDK: 37 / target SDK: 36
 - Android Gradle Plugin: 9.5.3

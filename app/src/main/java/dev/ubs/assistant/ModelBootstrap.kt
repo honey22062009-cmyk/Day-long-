@@ -16,17 +16,18 @@ import java.net.URL
  * into app-private storage; users do not need to find or import a model file.
  */
 object ModelBootstrap {
-    const val DISPLAY_NAME = "SmolLM2 1.7B Instruct"
-    const val APPROX_SIZE = "1.73 GB"
+    const val DISPLAY_NAME = "Qwen3-4B (4 billion parameters)"
+    const val APPROX_SIZE = "2.12 GiB"
 
-    private const val MIN_MODEL_BYTES = 1_500_000_000L
-    private const val MAX_MODEL_BYTES = 2_300_000_000L
-    private const val MIN_FREE_BYTES = 2_000_000_000L
+    // LiteRT-LM mixed-INT4 Qwen3-4B artifact: 2,167.64 MiB, with a 4,096-token model context.
+    private const val MIN_MODEL_BYTES = 2_000_000_000L
+    private const val MAX_MODEL_BYTES = 2_400_000_000L
+    private const val MIN_FREE_BYTES = 2_900_000_000L
     private const val MODEL_URL =
-        "https://huggingface.co/litert-community/SmolLM2-1.7B-Instruct/resolve/main/SmolLM2-1_7B-Instruct_dynamic_wi8_afp32.litertlm"
+        "https://huggingface.co/litert-community/Qwen3-4B/resolve/main/qwen3_4b_mixed_int4.litertlm"
 
     fun modelFile(context: Context): File =
-        File(context.noBackupFilesDir, "ubs-local-model.litertlm")
+        File(context.noBackupFilesDir, "ubs-qwen3-4b.litertlm")
 
     fun isWifiConnected(context: Context): Boolean {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -57,7 +58,7 @@ object ModelBootstrap {
             connectTimeout = 30_000
             readTimeout = 60_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "UBS-Android/0.9.0")
+            setRequestProperty("User-Agent", "UBS-Android/0.9.2")
             setRequestProperty("Accept", "application/octet-stream")
         }
 
@@ -104,18 +105,24 @@ object ModelBootstrap {
             require(received in MIN_MODEL_BYTES..MAX_MODEL_BYTES) {
                 "The model download was incomplete. Delete the partial file and try again."
             }
-            if (destination.exists()) check(destination.delete()) {
-                "UBS could not replace the previous model file."
+            val backup = File(context.noBackupFilesDir, "ubs-qwen3-4b.litertlm.bak")
+            if (backup.exists()) backup.delete()
+            if (destination.exists()) check(destination.renameTo(backup)) {
+                "UBS could not preserve the previous model before replacing it."
             }
-            check(temporary.renameTo(destination)) {
-                "UBS could not move the downloaded model into app storage."
+            if (!temporary.renameTo(destination)) {
+                if (backup.exists()) backup.renameTo(destination)
+                error("UBS could not move the downloaded model into app storage.")
             }
+            backup.delete()
             withContext(Dispatchers.Main.immediate) {
                 onProgress(received, received)
             }
             destination
         } catch (error: Exception) {
             temporary.delete()
+            val backup = File(context.noBackupFilesDir, "ubs-qwen3-4b.litertlm.bak")
+            if (!destination.exists() && backup.exists()) backup.renameTo(destination)
             throw error
         } finally {
             connection.disconnect()
