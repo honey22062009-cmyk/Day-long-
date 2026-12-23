@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
@@ -27,61 +28,99 @@ data class UpdateRelease(
     val checksumUrl: String
 )
 
+sealed interface UpdateCheckResult {
+    data object NoPublishedRelease : UpdateCheckResult
+    data object UpToDate : UpdateCheckResult
+    data class Available(val release: UpdateRelease) : UpdateCheckResult
+}
+
 object AppUpdater {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
         .build()
 
-    suspend fun checkLatest(repository: String, currentVersionCode: Int): UpdateRelease? = withContext(Dispatchers.IO) {
+    suspend fun checkLatest(repository: String, currentVersionCode: Int): UpdateCheckResult = withContext(Dispatchers.IO) {
         val clean = repository.trim()
         require(Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$").matches(clean)) {
             "Enter your GitHub repository as owner/repository."
         }
         val request = Request.Builder()
-            .url("https://api.github.com/repos/$clean/releases/latest")
+            .url("https://api.github.com/repos/$clean/releases?per_page=10")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "UBS-Android-Updater")
             .build()
+
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IOException("GitHub update check failed (${response.code}). ${body.take(180)}")
-            val json = JSONObject(body)
+            if (!response.isSuccessful) {
+                when (response.code) {
+                    403 -> throw IOException(
+                        "GitHub rate-limited the update check. Wait a little and try again."
+                    )
+                    404 -> throw IOException(
+                        "GitHub could not find this public repository. Check the owner/repository field."
+                    )
+                    else -> throw IOException(
+                        "GitHub update check failed (HTTP ${response.code}). ${body.take(160)}"
+                    )
+                }
+            }
+
+            val releases = JSONArray(body)
+            var latest: JSONObject? = null
+            for (index in 0 until releases.length()) {
+                val release = releases.optJSONObject(index) ?: continue
+                if (!release.optBoolean("draft", false) && !release.optBoolean("prerelease", false)) {
+                    latest = release
+                    break
+                }
+            }
+            val json = latest ?: return@withContext UpdateCheckResult.NoPublishedRelease
+
             val tag = json.optString("tag_name").removePrefix("v")
             require(Regex("^\\d+\\.\\d+\\.\\d+$").matches(tag)) {
-                "Release tag must use semantic versioning, such as v0.7.1."
+                "The newest release tag must use semantic versioning, such as v0.9.1."
             }
             val parts = tag.split('.')
             val major = parts[0].toLongOrNull() ?: throw IOException("The release version is invalid.")
             val minor = parts[1].toLongOrNull() ?: throw IOException("The release version is invalid.")
-            val patch = parts[2].toLongOrNull()
-                ?: throw IOException("The release version is invalid.")
-            require(minor < 1_000 && patch < 1_000) { "The release version is outside the supported range." }
+            val patch = parts[2].toLongOrNull() ?: throw IOException("The release version is invalid.")
+            require(minor < 1_000 && patch < 1_000) {
+                "The release version is outside the supported range."
+            }
             val codeLong = major * 1_000_000L + minor * 1_000L + patch
-            require(codeLong in 1L..2_100_000_000L) { "The release version code is outside Android's supported range." }
+            require(codeLong in 1L..2_100_000_000L) {
+                "The release version code is outside Android's supported range."
+            }
             val code = codeLong.toInt()
-            if (code <= currentVersionCode) {
-                null
-            } else {
-                val assets = json.optJSONArray("assets") ?: throw IOException("This release has no downloadable assets.")
-                var apk: String? = null
-                var checksum: String? = null
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    when (asset.optString("name")) {
-                        "ubs-release.apk" -> apk = asset.optString("browser_download_url")
-                        "ubs-release.apk.sha256" -> checksum = asset.optString("browser_download_url")
-                    }
+            if (code <= currentVersionCode) return@withContext UpdateCheckResult.UpToDate
+
+            val assets = json.optJSONArray("assets") ?: JSONArray()
+            var apk: String? = null
+            var checksum: String? = null
+            for (index in 0 until assets.length()) {
+                val asset = assets.optJSONObject(index) ?: continue
+                when (asset.optString("name")) {
+                    "ubs-release.apk" -> apk = asset.optString("browser_download_url")
+                    "ubs-release.apk.sha256" -> checksum = asset.optString("browser_download_url")
                 }
+            }
+            UpdateCheckResult.Available(
                 UpdateRelease(
                     versionName = tag,
                     versionCode = code,
                     title = json.optString("name").ifBlank { "UBS $tag" },
                     notes = json.optString("body").take(2_500),
-                    apkUrl = apk ?: throw IOException("The release is missing ubs-release.apk."),
-                    checksumUrl = checksum ?: throw IOException("The release is missing the SHA-256 checksum asset.")
+                    apkUrl = apk ?: throw IOException(
+                        "UBS $tag is published, but it has no ubs-release.apk asset."
+                    ),
+                    checksumUrl = checksum ?: throw IOException(
+                        "UBS $tag is missing its SHA-256 checksum file. This release cannot be installed safely."
+                    )
                 )
-            }
+            )
         }
     }
 
