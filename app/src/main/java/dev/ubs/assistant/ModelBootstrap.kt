@@ -48,10 +48,10 @@ object ModelBootstrap {
 
         val available = StatFs(context.noBackupFilesDir.absolutePath).availableBytes
         require(available >= MIN_FREE_BYTES) {
-            "UBS needs at least 2 GB of free internal storage to set up its starter model."
+            "UBS needs about 3 GB of free internal storage to set up the 2.12 GiB model safely."
         }
 
-        val temporary = File(context.noBackupFilesDir, "ubs-local-model.litertlm.part")
+        val temporary = File(context.noBackupFilesDir, "ubs-qwen3-4b.litertlm.part")
         temporary.delete()
         val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
