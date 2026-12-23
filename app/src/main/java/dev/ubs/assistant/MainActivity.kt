@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,11 +46,13 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Typography
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
@@ -70,8 +73,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,16 +88,37 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
 
-private val Ink = Color(0xFF111110)
-private val SidebarInk = Color(0xFF191918)
-private val Panel = Color(0xFF20201E)
-private val PanelRaised = Color(0xFF2A2A27)
-private val Line = Color(0xFF383834)
-private val Accent = Color(0xFFD7C7B3)
-private val MainText = Color(0xFFF0EEE9)
-private val Muted = Color(0xFFA6A29A)
-private val Warning = Color(0xFFE7B980)
-private val Green = Color(0xFFB7C1A7)
+private val Ink = Color(0xFF0D0C0B)
+private val SidebarInk = Color(0xFF171512)
+private val Panel = Color(0xFF201D19)
+private val PanelRaised = Color(0xFF2C2721)
+private val Line = Color(0xFF4A4137)
+private val Accent = Color(0xFFE7D1B6)
+private val MainText = Color(0xFFF5F0E8)
+private val Muted = Color(0xFFB8AA9A)
+private val Warning = Color(0xFFE7B17D)
+private val Green = Color(0xFFBFD0AD)
+
+private val UbsTypography = Typography().let { base ->
+    val sans = FontFamily.SansSerif
+    base.copy(
+        displayLarge = base.displayLarge.copy(fontFamily = sans),
+        displayMedium = base.displayMedium.copy(fontFamily = sans),
+        displaySmall = base.displaySmall.copy(fontFamily = sans),
+        headlineLarge = base.headlineLarge.copy(fontFamily = sans),
+        headlineMedium = base.headlineMedium.copy(fontFamily = sans),
+        headlineSmall = base.headlineSmall.copy(fontFamily = sans),
+        titleLarge = base.titleLarge.copy(fontFamily = sans),
+        titleMedium = base.titleMedium.copy(fontFamily = sans),
+        titleSmall = base.titleSmall.copy(fontFamily = sans),
+        bodyLarge = base.bodyLarge.copy(fontFamily = sans),
+        bodyMedium = base.bodyMedium.copy(fontFamily = sans),
+        bodySmall = base.bodySmall.copy(fontFamily = sans),
+        labelLarge = base.labelLarge.copy(fontFamily = sans),
+        labelMedium = base.labelMedium.copy(fontFamily = sans),
+        labelSmall = base.labelSmall.copy(fontFamily = sans)
+    )
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +157,12 @@ private fun UBSApp() {
     var updateStatus by rememberSaveable { mutableStateOf("Network access is used only to check and download app updates.") }
     var availableUpdate by remember { mutableStateOf<UpdateRelease?>(null) }
     var updateBusy by remember { mutableStateOf(false) }
+    var modelSetupStep by rememberSaveable { mutableStateOf("IDLE") }
+    var modelDownloadBytes by rememberSaveable { mutableStateOf(0L) }
+    var modelDownloadTotalBytes by rememberSaveable { mutableStateOf(0L) }
+    var modelDownloadSpeedBytesPerSecond by rememberSaveable { mutableStateOf(0L) }
+    var lastProgressSampleMs by remember { mutableStateOf(0L) }
+    var lastProgressSampleBytes by remember { mutableStateOf(0L) }
     var showMobileSidebar by rememberSaveable { mutableStateOf(false) }
 
     fun saveActiveThread() {
@@ -170,21 +202,50 @@ private fun UBSApp() {
     fun startAutomaticModelSetup() {
         if (busy) return
         if (!ModelBootstrap.isWifiConnected(context)) {
+            modelSetupStep = "WAITING_FOR_WIFI"
             status = "Connect to Wi-Fi before downloading the 1.73 GB starter model."
             return
         }
         scope.launch {
             busy = true
+            modelSetupStep = "DOWNLOADING"
+            modelDownloadBytes = 0L
+            modelDownloadTotalBytes = 0L
+            modelDownloadSpeedBytesPerSecond = 0L
+            lastProgressSampleMs = 0L
+            lastProgressSampleBytes = 0L
             try {
-                status = "Downloading ${ModelBootstrap.DISPLAY_NAME}…"
+                status = "Starting download of ${ModelBootstrap.DISPLAY_NAME}…"
                 val downloaded = ModelBootstrap.download(context) { received, total ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (lastProgressSampleMs > 0L) {
+                        val elapsed = (now - lastProgressSampleMs).coerceAtLeast(1L)
+                        val delta = (received - lastProgressSampleBytes).coerceAtLeast(0L)
+                        modelDownloadSpeedBytesPerSecond = delta * 1_000L / elapsed
+                    }
+                    lastProgressSampleMs = now
+                    lastProgressSampleBytes = received
+                    modelDownloadBytes = received
+                    modelDownloadTotalBytes = total
                     val percent = if (total > 0L) (received * 100L / total).toInt().coerceIn(0, 100) else 0
-                    status = "Downloading ${ModelBootstrap.DISPLAY_NAME} · $percent%"
+                    status = if (total > 0L) {
+                        "Downloading ${ModelBootstrap.DISPLAY_NAME} · $percent%"
+                    } else {
+                        "Downloading ${ModelBootstrap.DISPLAY_NAME} · ${formatBytes(received)}"
+                    }
                 }
                 modelPath = downloaded.absolutePath
-                status = "Download complete. Loading the model on your tablet…"
-                status = localLlm.load(downloaded.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
+                modelSetupStep = "LOADING"
+                status = "Download complete. Loading the model into memory…"
+                status = localLlm.load(
+                    downloaded.absolutePath,
+                    useGpu = !useCpuOnly,
+                    history = chat.toList(),
+                    memory = memoryText
+                )
+                modelSetupStep = "READY"
             } catch (error: Exception) {
+                modelSetupStep = "ERROR"
                 status = "Model setup failed: ${error.message ?: "unknown error"}"
             } finally {
                 busy = false
@@ -195,13 +256,17 @@ private fun UBSApp() {
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) scope.launch {
             busy = true
-            status = "Copying local model into private storage…"
+            modelSetupStep = "IMPORTING"
             try {
+                status = "Copying model into private storage…"
                 val copied = copyModel(context, uri)
                 modelPath = copied.absolutePath
+                modelSetupStep = "LOADING"
                 status = "Model imported. Loading it into memory…"
                 status = localLlm.load(copied.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
+                modelSetupStep = "READY"
             } catch (error: Exception) {
+                modelSetupStep = "ERROR"
                 status = "Model import/load failed: ${error.message ?: "unknown error"}"
             } finally { busy = false }
         }
@@ -223,15 +288,19 @@ private fun UBSApp() {
         val existing = modelPath?.let(::File)
         if (existing != null && existing.exists() && existing.length() > 1_500_000_000L) {
             busy = true
-            status = "Loading your personal model…"
+            modelSetupStep = "LOADING"
+            status = "Loading your personal model into memory…"
             try {
                 status = localLlm.load(existing.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
+                modelSetupStep = "READY"
             } catch (error: Exception) {
+                modelSetupStep = "ERROR"
                 status = "Model load failed: ${error.message ?: "unknown error"}"
             } finally {
                 busy = false
             }
         } else if (!ModelBootstrap.isWifiConnected(context)) {
+            modelSetupStep = "WAITING_FOR_WIFI"
             status = "Connect to Wi-Fi, then tap Set up model."
         } else {
             startAutomaticModelSetup()
@@ -327,16 +396,26 @@ private fun UBSApp() {
         scope.launch {
             updateBusy = true
             availableUpdate = null
-            updateStatus = "Checking GitHub Releases…"
+            updateStatus = "Checking published UBS releases…"
             try {
                 LocalData.saveUpdatesRepo(context, updatesRepo)
-                val found = AppUpdater.checkLatest(updatesRepo, BuildConfig.VERSION_CODE)
-                availableUpdate = found
-                updateStatus = found?.let { "UBS ${it.versionName} is available." }
-                    ?: "You're already using the latest published version."
+                when (val result = AppUpdater.checkLatest(updatesRepo, BuildConfig.VERSION_CODE)) {
+                    UpdateCheckResult.NoPublishedRelease -> {
+                        updateStatus = "No signed Release has been published yet. Debug builds are Actions artifacts, not in-app updates."
+                    }
+                    UpdateCheckResult.UpToDate -> {
+                        updateStatus = "UBS ${BuildConfig.VERSION_NAME} is the latest published release."
+                    }
+                    is UpdateCheckResult.Available -> {
+                        availableUpdate = result.release
+                        updateStatus = "UBS ${result.release.versionName} is available."
+                    }
+                }
             } catch (error: Exception) {
                 updateStatus = error.message ?: "Could not check for updates."
-            } finally { updateBusy = false }
+            } finally {
+                updateBusy = false
+            }
         }
     }
 
@@ -364,7 +443,8 @@ private fun UBSApp() {
         colorScheme = darkColorScheme(
             primary = Accent, onPrimary = Ink, background = Ink,
             surface = Panel, onSurface = MainText, secondary = Green
-        )
+        ),
+        typography = UbsTypography
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().background(Ink)) {
             val wideLayout = maxWidth >= 620.dp
@@ -387,7 +467,7 @@ private fun UBSApp() {
                         deepThink = deepThink, onDeepThinkChange = { deepThink = it },
                         onSetupModel = { startAutomaticModelSetup() },
                         title = threads.firstOrNull { it.id == activeThreadId }?.title ?: "New chat",
-                        status = status, localReady = localLlm.isReady,
+                        status = status, localReady = localLlm.isReady, modelSetupStep = modelSetupStep, modelDownloadBytes = modelDownloadBytes, modelDownloadTotalBytes = modelDownloadTotalBytes, modelDownloadSpeedBytesPerSecond = modelDownloadSpeedBytesPerSecond,
                         voiceStatus = "Native speech-to-speech is not included in this build.",
                         webContextEnabled = webContextEnabled,
                         onWebContextChange = { enabled -> webContextEnabled = enabled; LocalData.saveWebContextEnabled(context, enabled) },
@@ -411,9 +491,14 @@ private fun UBSApp() {
                             if (file == null || !file.exists()) status = "Import a compatible .litertlm model first."
                             else scope.launch {
                                 busy = true; status = "Loading local model into memory…"
-                                try { status = localLlm.load(file.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText) }
-                                catch (error: Exception) { status = "Local model load failed: ${error.message ?: "unknown error"}" }
-                                finally { busy = false }
+                                modelSetupStep = "LOADING"
+                                try {
+                                    status = localLlm.load(file.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
+                                    modelSetupStep = "READY"
+                                } catch (error: Exception) {
+                                    modelSetupStep = "ERROR"
+                                    status = "Local model load failed: ${error.message ?: "unknown error"}"
+                                } finally { busy = false }
                             }
                         },
                         ramGb = totalRamGb(context),
@@ -433,7 +518,7 @@ private fun UBSApp() {
                     Row(Modifier.fillMaxWidth().height(54.dp).background(SidebarInk).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("UBS", color = MainText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp)
                         Spacer(Modifier.weight(1f))
-                        Text("PERSONAL", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Medium)
+                        Text("PERSONAL", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         TextButton(onClick = { showMobileSidebar = !showMobileSidebar }) { Text("☰", color = MainText, fontSize = 20.sp) }
                     }
                     AnimatedVisibility(showMobileSidebar) {
@@ -454,7 +539,7 @@ private fun UBSApp() {
                         deepThink = deepThink, onDeepThinkChange = { deepThink = it },
                         onSetupModel = { startAutomaticModelSetup() },
                         title = threads.firstOrNull { it.id == activeThreadId }?.title ?: "New chat",
-                        status = status, localReady = localLlm.isReady,
+                        status = status, localReady = localLlm.isReady, modelSetupStep = modelSetupStep, modelDownloadBytes = modelDownloadBytes, modelDownloadTotalBytes = modelDownloadTotalBytes, modelDownloadSpeedBytesPerSecond = modelDownloadSpeedBytesPerSecond,
                         voiceStatus = "Native speech-to-speech is not included in this build.",
                         webContextEnabled = webContextEnabled,
                         onWebContextChange = { enabled -> webContextEnabled = enabled; LocalData.saveWebContextEnabled(context, enabled) },
@@ -478,9 +563,14 @@ private fun UBSApp() {
                             if (file == null || !file.exists()) status = "Import a compatible .litertlm model first."
                             else scope.launch {
                                 busy = true; status = "Loading local model into memory…"
-                                try { status = localLlm.load(file.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText) }
-                                catch (error: Exception) { status = "Local model load failed: ${error.message ?: "unknown error"}" }
-                                finally { busy = false }
+                                modelSetupStep = "LOADING"
+                                try {
+                                    status = localLlm.load(file.absolutePath, useGpu = !useCpuOnly, history = chat.toList(), memory = memoryText)
+                                    modelSetupStep = "READY"
+                                } catch (error: Exception) {
+                                    modelSetupStep = "ERROR"
+                                    status = "Local model load failed: ${error.message ?: "unknown error"}"
+                                } finally { busy = false }
                             }
                         },
                         ramGb = totalRamGb(context),
@@ -509,7 +599,7 @@ private fun Sidebar(
     modifier: Modifier = Modifier
 ) {
     val profileContext = LocalContext.current
-    Column(modifier.background(SidebarInk).padding(horizontal = 12.dp, vertical = 14.dp)) {
+    Column(modifier.background(Brush.verticalGradient(listOf(Color(0xFF211C16), SidebarInk, Color(0xFF11100E)))).padding(horizontal = 14.dp, vertical = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp, bottom = 18.dp)) {
             Box(Modifier.size(30.dp).background(Accent, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
                 Text("U", color = Ink, fontWeight = FontWeight.Black, fontSize = 17.sp)
@@ -517,24 +607,24 @@ private fun Sidebar(
             Spacer(Modifier.width(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
                 Text("UBS", color = MainText, fontWeight = FontWeight.Black, fontSize = 18.sp, letterSpacing = 2.sp)
-                Text("PERSONAL WORKSPACE", color = Muted, fontSize = 8.sp, letterSpacing = 0.6.sp)
+                Text("PERSONAL WORKSPACE", color = Muted, fontSize = 10.sp, letterSpacing = 0.6.sp)
             }
         }
         Button(onClick = onNewChat, enabled = newChatEnabled, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)) {
             Text("＋", fontSize = 19.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(7.dp))
-            Text("New chat", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            Text("New chat", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
         }
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = search, onValueChange = onSearchChange, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, placeholder = { Text("Search chats", color = Muted, fontSize = 12.sp) },
+            singleLine = true, placeholder = { Text("Search chats", color = Muted, fontSize = 14.sp) },
             leadingIcon = { Text("⌕", color = Muted, fontSize = 19.sp) },
             colors = textFieldColors(), shape = RoundedCornerShape(12.dp)
         )
         Spacer(Modifier.height(17.dp))
-        Text("WORKSPACE", color = Muted, fontSize = 9.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold,
+        Text("WORKSPACE", color = Muted, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 10.dp, bottom = 6.dp))
         SidebarItem("◉", "Chats", activeTab == "CHAT") { onNavigate("CHAT") }
         SidebarItem("◌", "Voice", activeTab == "VOICE") { onNavigate("VOICE") }
@@ -542,7 +632,7 @@ private fun Sidebar(
         SidebarItem("◈", "Memory", activeTab == "MEMORY") { onNavigate("MEMORY") }
         SidebarItem("⌘", "Device actions", activeTab == "ACTIONS") { onNavigate("ACTIONS") }
         Spacer(Modifier.height(15.dp))
-        Text("YOUR CHATS", color = Muted, fontSize = 9.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold,
+        Text("YOUR CHATS", color = Muted, fontSize = 11.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(start = 10.dp, bottom = 7.dp))
         val visibleThreads = threads.filter { it.title.contains(search, ignoreCase = true) || search.isBlank() }
             .sortedByDescending { it.updatedAt }
@@ -556,12 +646,12 @@ private fun Sidebar(
                 ) {
                     Text(
                         thread.title.ifBlank { "New chat" }, color = if (selected) MainText else Muted,
-                        fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 11.dp, vertical = 10.dp)
                     )
                 }
             }
-            if (visibleThreads.isEmpty()) item { Text("No matching chats", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(10.dp)) }
+            if (visibleThreads.isEmpty()) item { Text("No matching chats", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(10.dp)) }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
         Spacer(Modifier.height(8.dp))
@@ -575,17 +665,17 @@ private fun Sidebar(
         ) {
             Row(Modifier.padding(horizontal = 10.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(34.dp).background(PanelRaised, CircleShape), contentAlignment = Alignment.Center) {
-                    Text(profileName.take(1).uppercase().ifBlank { "U" }, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(profileName.take(1).uppercase().ifBlank { "U" }, color = MainText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(profileName, color = MainText, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Personal profile", color = Muted, fontSize = 10.sp)
+                    Text(profileName, color = MainText, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Personal profile", color = Muted, fontSize = 12.sp)
                 }
                 Text("›", color = Muted, fontSize = 20.sp)
             }
         }
-        Text("v${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 9.sp,
+        Text("v${BuildConfig.VERSION_NAME}", color = Muted, fontSize = 11.sp,
             modifier = Modifier.padding(start = 10.dp, top = 6.dp, bottom = 2.dp))
     }
 }
@@ -599,7 +689,7 @@ private fun SidebarItem(icon: String, label: String, selected: Boolean, onClick:
     ) {
         Row(Modifier.padding(horizontal = 11.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(icon, color = if (selected) Accent else Muted, fontSize = 16.sp, modifier = Modifier.width(23.dp))
-            Text(label, color = if (selected) MainText else Muted, fontSize = 12.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            Text(label, color = if (selected) MainText else Muted, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
         }
     }
 }
@@ -609,7 +699,9 @@ private fun MainWorkspace(
     activeTab: String, chat: List<ChatLine>, input: String, onInputChange: (String) -> Unit, onSend: () -> Unit,
     busy: Boolean, streaming: Boolean, firstTokenReceived: Boolean, onStop: () -> Unit,
     deepThink: Boolean, onDeepThinkChange: (Boolean) -> Unit,
-    onSetupModel: () -> Unit, title: String, status: String, localReady: Boolean, voiceStatus: String,
+    onSetupModel: () -> Unit, title: String, status: String, localReady: Boolean,
+    modelSetupStep: String, modelDownloadBytes: Long, modelDownloadTotalBytes: Long,
+    modelDownloadSpeedBytesPerSecond: Long, voiceStatus: String,
     webContextEnabled: Boolean, onWebContextChange: (Boolean) -> Unit,
     knowledge: List<KnowledgeFile>, onImportKnowledge: () -> Unit, onDeleteKnowledge: (String) -> Unit,
     memoryDraft: String, onMemoryDraft: (String) -> Unit, onSaveMemory: () -> Unit, onClearMemory: () -> Unit,
@@ -619,7 +711,7 @@ private fun MainWorkspace(
     updatesRepo: String, onUpdatesRepo: (String) -> Unit, updateStatus: String, updateBusy: Boolean,
     availableUpdate: UpdateRelease?, onCheckUpdates: () -> Unit, onInstallUpdate: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().background(Ink).padding(horizontal = 20.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF17130F), Ink, Color(0xFF090908)))).padding(horizontal = 26.dp, vertical = 18.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 Text(when (activeTab) {
@@ -631,16 +723,30 @@ private fun MainWorkspace(
                     "PROFILE" -> "Your profile"
                     else -> "Settings"
                 }, color = MainText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (activeTab == "CHAT") "YOUR PRIVATE ASSISTANT" else "UBS · PERSONAL WORKSPACE", color = Muted, fontSize = 9.sp, letterSpacing = 0.7.sp)
+                Text(if (activeTab == "CHAT") "YOUR PRIVATE ASSISTANT" else "UBS · PERSONAL WORKSPACE", color = Muted, fontSize = 11.sp, letterSpacing = 0.7.sp)
             }
             if (activeTab == "CHAT") {
                 Surface(color = Panel, shape = RoundedCornerShape(9.dp), border = androidx.compose.foundation.BorderStroke(1.dp, Line)) {
                     Text(if (localReady) "READY" else if (busy) "SETTING UP" else "NEEDS SETUP", color = if (localReady) Green else Muted,
-                        fontSize = 9.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
+                        fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp))
                 }
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Line))
+        AnimatedVisibility(
+            visible = modelSetupStep in setOf("DOWNLOADING", "LOADING", "IMPORTING", "ERROR", "WAITING_FOR_WIFI")
+        ) {
+            Box(Modifier.fillMaxWidth().padding(top = 14.dp), contentAlignment = Alignment.Center) {
+                ModelSetupProgressCard(
+                    step = modelSetupStep,
+                    downloadedBytes = modelDownloadBytes,
+                    totalBytes = modelDownloadTotalBytes,
+                    speedBytesPerSecond = modelDownloadSpeedBytesPerSecond,
+                    onRetry = onSetupModel,
+                    modifier = Modifier.widthIn(max = 920.dp)
+                )
+            }
+        }
         when (activeTab) {
             "CHAT" -> ChatScreen(
                 chat = chat, input = input, onInputChange = onInputChange, onSend = onSend,
@@ -685,14 +791,20 @@ private fun ChatScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 22.dp, bottom = 20.dp)
         ) {
             if (chat.isEmpty()) item {
-                Column(Modifier.fillMaxWidth().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier.widthIn(max = 860.dp).fillMaxWidth().padding(top = 42.dp, start = 12.dp, end = 12.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF30271F), Color(0xFF211C17), Color(0xFF181512))))
+                        .padding(horizontal = 28.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                     Box(Modifier.size(54.dp).background(PanelRaised, RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
                         Text("U", color = Accent, fontSize = 27.sp, fontWeight = FontWeight.Black)
                     }
                     Text("What’s on your mind?", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
                     Text("A personal assistant that keeps your chats and saved notes on this device.\nYour starter model is set up automatically on Wi-Fi.",
-                        color = Muted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        color = Muted, fontSize = 14.sp, lineHeight = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
                     if (!localReady && !busy) {
                         Button(
@@ -723,7 +835,7 @@ private fun ChatScreen(
                             !firstTokenReceived -> "Thinking…"
                             else -> "Writing…"
                         },
-                        color = Muted, fontSize = 11.sp
+                        color = Muted, fontSize = 13.sp
                     )
                 }
             }
@@ -743,12 +855,12 @@ private fun ChatScreen(
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Switch(checked = deepThink, onCheckedChange = onDeepThinkChange, enabled = !busy)
-                            Text("Deep think", color = Muted, fontSize = 10.sp)
+                            Text("Deep think", color = Muted, fontSize = 12.sp)
                         }
                         Spacer(Modifier.weight(1f))
                         if (streaming) {
                             OutlinedButton(onClick = onStop, shape = RoundedCornerShape(12.dp)) {
-                                Text("STOP", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("STOP", color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         } else {
                             Button(
@@ -764,18 +876,24 @@ private fun ChatScreen(
                 }
             }
             Text(if (localReady) "Answers are generated on this device. Public reference lookup can add current context." else "Connect to Wi-Fi and use Set up UBS model above.",
-                color = Muted, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
+                color = Muted, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 8.dp))
         }
     }
 }
 
 @Composable
 private fun SuggestionCard(title: String, subtitle: String, onClick: () -> Unit) {
-    Surface(color = Panel, border = androidx.compose.foundation.BorderStroke(1.dp, Line), shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.width(158.dp).clickable(onClick = onClick)) {
+    Surface(
+        color = PanelRaised,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF51463A)),
+        shape = RoundedCornerShape(16.dp),
+        tonalElevation = 4.dp,
+        shadowElevation = 8.dp,
+        modifier = Modifier.width(176.dp).clickable(onClick = onClick)
+    ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = Muted, fontSize = 9.sp)
+            Text(title, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Muted, fontSize = 11.sp)
         }
     }
 }
@@ -786,7 +904,7 @@ private fun ChatMessage(line: ChatLine) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
         if (!isUser) {
             Box(Modifier.size(27.dp).background(PanelRaised, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                Text("U", color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Black)
+                Text("U", color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Black)
             }
             Spacer(Modifier.width(10.dp))
         }
@@ -795,7 +913,7 @@ private fun ChatMessage(line: ChatLine) {
             shape = RoundedCornerShape(if (isUser) 17.dp else 0.dp),
             modifier = Modifier.widthIn(max = 740.dp).fillMaxWidth(if (isUser) 0.82f else 0.91f)
         ) {
-            Text(line.text.ifBlank { " " }, color = MainText, fontSize = 13.sp, lineHeight = 20.sp,
+            Text(line.text.ifBlank { " " }, color = MainText, fontSize = 15.sp, lineHeight = 20.sp,
                 modifier = Modifier.padding(horizontal = if (isUser) 14.dp else 0.dp, vertical = if (isUser) 11.dp else 1.dp))
         }
     }
@@ -808,8 +926,8 @@ private fun VoiceScreen(status: String) {
             "NATIVE VOICE MODEL NOT INCLUDED",
             "This build does not include a local audio-to-audio model yet. It will not pretend that ordinary text-to-speech is a realistic live voice model. UBS text chat remains available with an imported on-device language model."
         )
-        Text("VOICE ENGINE STATUS", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-        Text(status, color = MainText, fontSize = 12.sp)
+        Text("VOICE ENGINE STATUS", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+        Text(status, color = MainText, fontSize = 14.sp)
     }
 }
 
@@ -820,22 +938,22 @@ private fun KnowledgeScreen(files: List<KnowledgeFile>, status: String, onImport
         Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)) {
             Text("＋  IMPORT A TEXT FILE", fontWeight = FontWeight.Bold)
         }
-        Text("${files.size} FILE(S) INDEXED", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        if (files.isEmpty()) Text("Your vault is empty. Add study notes, reference documents or project files.", color = Muted, fontSize = 12.sp)
+        Text("${files.size} FILE(S) INDEXED", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        if (files.isEmpty()) Text("Your vault is empty. Add study notes, reference documents or project files.", color = Muted, fontSize = 14.sp)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
             items(files, key = { it.id }) { file ->
                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(13.dp)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(file.name, color = MainText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("${file.text.length} characters · stored locally", color = Muted, fontSize = 9.sp)
+                            Text(file.name, color = MainText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${file.text.length} characters · stored locally", color = Muted, fontSize = 11.sp)
                         }
-                        TextButton(onClick = { onDelete(file.id) }) { Text("REMOVE", color = Warning, fontSize = 9.sp) }
+                        TextButton(onClick = { onDelete(file.id) }) { Text("REMOVE", color = Warning, fontSize = 11.sp) }
                     }
                 }
             }
         }
-        Text("Knowledge retrieval is not fine-tuning. It lets UBS refer to your source files without changing model weights.", color = Muted, fontSize = 9.sp)
+        Text("Knowledge retrieval is not fine-tuning. It lets UBS refer to your source files without changing model weights.", color = Muted, fontSize = 11.sp)
     }
 }
 
@@ -880,7 +998,7 @@ private fun ProfileScreen() {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text("Your profile", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
-        Text("Your name and photo are stored on this device. Nothing is uploaded.", color = Muted, fontSize = 13.sp, lineHeight = 19.sp)
+        Text("Your name and photo are stored on this device. Nothing is uploaded.", color = Muted, fontSize = 15.sp, lineHeight = 19.sp)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(
                 Modifier.size(72.dp).clip(CircleShape).background(PanelRaised)
@@ -900,13 +1018,13 @@ private fun ProfileScreen() {
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(name.ifBlank { "Personal profile" }, color = MainText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text("Personal account", color = Muted, fontSize = 11.sp)
+                Text("Personal account", color = Muted, fontSize = 13.sp)
                 TextButton(onClick = { photoPicker.launch("image/*") }) {
-                    Text(if (photo == null) "ADD PHOTO" else "CHANGE PHOTO", color = MainText, fontSize = 10.sp)
+                    Text(if (photo == null) "ADD PHOTO" else "CHANGE PHOTO", color = MainText, fontSize = 12.sp)
                 }
             }
         }
-        if (photoMessage.isNotBlank()) Text(photoMessage, color = Muted, fontSize = 11.sp)
+        if (photoMessage.isNotBlank()) Text(photoMessage, color = Muted, fontSize = 13.sp)
         SettingsCard("DISPLAY NAME") {
             OutlinedTextField(
                 value = name,
@@ -928,7 +1046,7 @@ private fun ProfileScreen() {
             ) {
                 Text(if (saved) "SAVED" else "SAVE PROFILE", fontWeight = FontWeight.SemiBold)
             }
-            if (saved) Text("Your profile was saved on this device.", color = Green, fontSize = 11.sp)
+            if (saved) Text("Your profile was saved on this device.", color = Green, fontSize = 13.sp)
         }
     }
 }
@@ -985,79 +1103,233 @@ private fun SettingsScreen(
     Column(Modifier.fillMaxSize().padding(top = 15.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         InfoCard("DEVICE PROFILE", "Detected memory: ${"%.1f".format(ramGb)} GB RAM. Storage is separate. Model performance depends on free memory, temperature and model quantisation; no speed claim is made until the tablet is tested.")
         SettingsCard("ON-DEVICE LANGUAGE MODEL") {
-            Text(modelPath?.substringAfterLast('/') ?: "No model imported", color = MainText, fontSize = 11.sp)
+            Text(modelPath?.substringAfterLast('/') ?: "No model imported", color = MainText, fontSize = 13.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 OutlinedButton(onClick = onImportModel, modifier = Modifier.weight(1f)) {
-                    Text("IMPORT MODEL", color = MainText, fontSize = 9.sp)
+                    Text("IMPORT MODEL", color = MainText, fontSize = 11.sp)
                 }
                 Button(onClick = onLoadModel, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)) {
-                    Text("LOAD MODEL", fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("LOAD MODEL", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Text("Import a compatible .litertlm model file. A compact quantised model is the practical starting point for this tablet. UBS does not train a large language model from scratch on-device.", color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+            Text("Import a compatible .litertlm model file. A compact quantised model is the practical starting point for this tablet. UBS does not train a large language model from scratch on-device.", color = Muted, fontSize = 12.sp, lineHeight = 15.sp)
         }
         SettingsCard("ENGINE BACKEND") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Use CPU only", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Enable this if the GPU backend crashes or fails to load.", color = Muted, fontSize = 9.sp, lineHeight = 14.sp)
+                    Text("Use CPU only", color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Enable this if the GPU backend crashes or fails to load.", color = Muted, fontSize = 11.sp, lineHeight = 14.sp)
                 }
                 Switch(checked = useCpuOnly, onCheckedChange = onCpuOnlyChange)
             }
-            Text("Active backend: $engineBackend", color = MainText, fontSize = 11.sp)
+            Text("Active backend: $engineBackend", color = MainText, fontSize = 13.sp)
         }
         SettingsCard("ENGINE DIAGNOSTICS") {
-            Text("Model load: ${formatMillis(engineLoadTimeMs)}", color = MainText, fontSize = 10.sp)
-            Text("Time to first token: ${formatMillis(firstTokenTimeMs)}", color = MainText, fontSize = 10.sp)
-            Text("Last reply: ${formatMillis(responseTimeMs)} · $responseWordCount words", color = MainText, fontSize = 10.sp)
-            Text("Send a prompt requesting about 200 words to capture a useful speed sample.", color = Muted, fontSize = 9.sp, lineHeight = 14.sp)
+            Text("Model load: ${formatMillis(engineLoadTimeMs)}", color = MainText, fontSize = 12.sp)
+            Text("Time to first token: ${formatMillis(firstTokenTimeMs)}", color = MainText, fontSize = 12.sp)
+            Text("Last reply: ${formatMillis(responseTimeMs)} · $responseWordCount words", color = MainText, fontSize = 12.sp)
+            Text("Send a prompt requesting about 200 words to capture a useful speed sample.", color = Muted, fontSize = 11.sp, lineHeight = 14.sp)
         }
         SettingsCard("LOCAL AI & PRIVACY") {
-            Text("UBS runs the selected LiteRT-LM model on this tablet. Chat history, saved memory and imported documents stay in app storage. When Public Web Context is enabled, only the current topic query is sent to Wikipedia; the full conversation and private files are not uploaded. No cloud AI model is configured in this build.", color = MainText, fontSize = 10.sp, lineHeight = 15.sp)
+            Text("UBS runs the selected LiteRT-LM model on this tablet. Chat history, saved memory and imported documents stay in app storage. When Public Web Context is enabled, only the current topic query is sent to Wikipedia; the full conversation and private files are not uploaded. No cloud AI model is configured in this build.", color = MainText, fontSize = 12.sp, lineHeight = 15.sp)
         }
         SettingsCard("PUBLIC WEB CONTEXT") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Retrieve reference extracts", color = MainText, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    Text("When enabled, UBS sends the current prompt text as a search query to Wikipedia and adds short public extracts to the local model prompt. Your chat history and private documents are not sent.", color = Muted, fontSize = 9.sp, lineHeight = 14.sp)
+                    Text("Retrieve reference extracts", color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("When enabled, UBS sends the current prompt text as a search query to Wikipedia and adds short public extracts to the local model prompt. Your chat history and private documents are not sent.", color = Muted, fontSize = 11.sp, lineHeight = 14.sp)
                 }
                 Switch(checked = webContextEnabled, onCheckedChange = onWebContextChange)
             }
-            Text("This is limited public reference retrieval, not a general web search engine and not a large online AI model. It may not find breaking news or cover every topic. Turn it off to keep chat requests off the network.", color = Warning, fontSize = 9.sp, lineHeight = 14.sp)
+            Text("This is limited public reference retrieval, not a general web search engine and not a large online AI model. It may not find breaking news or cover every topic. Turn it off to keep chat requests off the network.", color = Warning, fontSize = 11.sp, lineHeight = 14.sp)
         }
         SettingsCard("APP UPDATES") {
-            Text("Set a GitHub repository that publishes signed UBS APK releases. Updates install over the existing app and preserve chats and settings when the package ID and signing certificate remain the same.", color = Muted, fontSize = 10.sp, lineHeight = 15.sp)
+            Text("The in-app updater checks published GitHub Releases for a signed APK and SHA-256 file. Debug builds appear under Actions and cannot be installed as safe in-place updates. Android preserves local data only when the package ID and permanent signing certificate match.", color = Muted, fontSize = 14.sp, lineHeight = 17.sp)
             OutlinedTextField(value = updatesRepo, onValueChange = onUpdatesRepo, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("GitHub repository: owner/repository") }, colors = textFieldColors())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onCheckUpdates, enabled = !updateBusy && updatesRepo.isNotBlank(), modifier = Modifier.weight(1f)) {
-                    Text(if (updateBusy) "CHECKING…" else "CHECK UPDATES", color = MainText, fontSize = 9.sp)
+                    Text(if (updateBusy) "CHECKING…" else "CHECK UPDATES", color = MainText, fontSize = 11.sp)
                 }
                 if (availableUpdate != null) Button(onClick = onInstallUpdate, enabled = !updateBusy, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink)) {
-                    Text("UPDATE NOW", fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text("UPDATE NOW", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Text(updateStatus, color = if (availableUpdate != null) Green else Muted, fontSize = 10.sp)
-            availableUpdate?.let { Text("${it.title}\n${it.notes}", color = MainText, fontSize = 10.sp, lineHeight = 14.sp) }
-            Text("Android will ask you to confirm an update installation. UBS verifies the downloaded file's SHA-256 before opening the installer.", color = Muted, fontSize = 9.sp, lineHeight = 14.sp)
+            Text(
+                updateStatus,
+                color = when {
+                    availableUpdate != null -> Green
+                    updateStatus.startsWith("No signed Release") -> Warning
+                    updateStatus.startsWith("GitHub") -> Warning
+                    else -> Muted
+                },
+                fontSize = 14.sp,
+                lineHeight = 17.sp
+            )
+            availableUpdate?.let { Text("${it.title}\n${it.notes}", color = MainText, fontSize = 12.sp, lineHeight = 14.sp) }
+            Text("Android will ask you to confirm an update installation. UBS verifies the downloaded file's SHA-256 before opening the installer.", color = Muted, fontSize = 11.sp, lineHeight = 14.sp)
         }
         SettingsCard("VOICE") {
-            Text("Native speech-to-speech is not included yet. This build does not replace it with basic Android text-to-speech.", color = MainText, fontSize = 10.sp, lineHeight = 15.sp)
+            Text("Native speech-to-speech is not included yet. This build does not replace it with basic Android text-to-speech.", color = MainText, fontSize = 12.sp, lineHeight = 15.sp)
         }
-        Text("APP STATUS · $status", color = Muted, fontSize = 9.sp, lineHeight = 14.sp, modifier = Modifier.padding(bottom = 18.dp))
+        Text("APP STATUS · $status", color = Muted, fontSize = 11.sp, lineHeight = 14.sp, modifier = Modifier.padding(bottom = 18.dp))
     }
 }
 
 private fun formatMillis(value: Long): String =
     if (value < 0L) "Not measured" else "${"%.2f".format(value / 1000.0)}s"
 
+
+@Composable
+private fun ModelSetupProgressCard(
+    step: String,
+    downloadedBytes: Long,
+    totalBytes: Long,
+    speedBytesPerSecond: Long,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val downloading = step == "DOWNLOADING"
+    val fraction = if (totalBytes > 0L) {
+        (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    val title = when (step) {
+        "DOWNLOADING" -> "Downloading SmolLM2 1.7B"
+        "LOADING" -> "Loading the model into memory"
+        "IMPORTING" -> "Importing your local model"
+        "WAITING_FOR_WIFI" -> "Wi-Fi connection required"
+        "ERROR" -> "Model setup needs attention"
+        else -> "Setting up your local model"
+    }
+    val description = when (step) {
+        "DOWNLOADING" -> "One-time download · saved to private storage · chat stays on this device"
+        "LOADING" -> "Download complete. UBS is preparing the model runtime and loading model weights."
+        "IMPORTING" -> "Copying the selected model into UBS private storage."
+        "WAITING_FOR_WIFI" -> "Connect to Wi-Fi, then retry the 1.73 GB starter model download."
+        "ERROR" -> "The model could not be prepared. Read the app status below, then retry."
+        else -> "Preparing the on-device language model."
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF5A4B3C)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 9.dp)
+    ) {
+        Box(Modifier.background(Brush.linearGradient(listOf(Color(0xFF352A20), Panel, Color(0xFF1A1714))))) {
+            Column(
+                Modifier.fillMaxWidth().padding(19.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(46.dp).clip(RoundedCornerShape(15.dp))
+                            .background(Accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("AI", color = Accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.width(13.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(title, color = MainText, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(description, color = Muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                    if (downloading && totalBytes > 0L) {
+                        Text(
+                            "${(fraction * 100f).toInt()}%",
+                            color = Accent,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                if (downloading) {
+                    if (totalBytes > 0L) {
+                        LinearProgressIndicator(
+                            progress = fraction,
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                            color = Accent,
+                            trackColor = Color(0xFF494037)
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                            color = Accent,
+                            trackColor = Color(0xFF494037)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (totalBytes > 0L) "${formatBytes(downloadedBytes)} of ${formatBytes(totalBytes)}"
+                            else "${formatBytes(downloadedBytes)} downloaded",
+                            color = MainText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text("Approx. 1.73 GB", color = Muted, fontSize = 11.sp)
+                    }
+                    val speedLabel = if (speedBytesPerSecond > 0L) {
+                        val remaining = if (totalBytes > downloadedBytes) totalBytes - downloadedBytes else 0L
+                        "${formatBytes(speedBytesPerSecond)}/s · ${formatDuration(remaining / speedBytesPerSecond)} left"
+                    } else {
+                        "Measuring download speed…"
+                    }
+                    Text(speedLabel, color = Muted, fontSize = 11.sp)
+                } else if (step == "LOADING" || step == "IMPORTING") {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(CircleShape),
+                        color = Accent,
+                        trackColor = Color(0xFF494037)
+                    )
+                    Text(
+                        "This step can take a while on a tablet. Keep UBS open while the runtime loads.",
+                        color = Muted,
+                        fontSize = 11.sp
+                    )
+                } else if (step == "ERROR" || step == "WAITING_FOR_WIFI") {
+                    Button(
+                        onClick = onRetry,
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = Ink),
+                        shape = RoundedCornerShape(13.dp)
+                    ) {
+                        Text(if (step == "ERROR") "RETRY SETUP" else "RETRY DOWNLOAD", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(value: Long): String {
+    if (value < 0L) return "0 MB"
+    val mb = value / (1024.0 * 1024.0)
+    return if (mb >= 1024.0) "${"%.2f".format(mb / 1024.0)} GB" else "${mb.toInt()} MB"
+}
+
+private fun formatDuration(seconds: Long): String {
+    if (seconds <= 0L) return "under a minute"
+    val minutes = seconds / 60L
+    val remainder = seconds % 60L
+    return if (minutes > 0L) "${minutes}m ${remainder}s" else "${remainder}s"
+}
+
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(title, color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Panel),
+        shape = RoundedCornerShape(18.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Line),
+        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(title, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.25.sp)
             content()
         }
     }
@@ -1074,13 +1346,13 @@ private fun ActionsScreen(context: Context) {
         OutlinedButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, modifier = Modifier.fillMaxWidth()) {
             Text("OPEN WI-FI SETTINGS", color = MainText)
         }
-        Text("LAUNCH AN INSTALLED APP", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+        Text("LAUNCH AN INSTALLED APP", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             items(apps, key = { it.packageName }) { app ->
                 Surface(color = Panel, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().clickable {
                     val launch = context.packageManager.getLaunchIntentForPackage(app.packageName)
                     if (launch != null) runCatching { context.startActivity(launch) }
-                }) { Text(app.label, color = MainText, fontSize = 12.sp, modifier = Modifier.padding(13.dp)) }
+                }) { Text(app.label, color = MainText, fontSize = 14.sp, modifier = Modifier.padding(13.dp)) }
             }
         }
     }
@@ -1100,10 +1372,16 @@ private fun queryLaunchableApps(context: Context): List<LaunchableApp> {
 
 @Composable
 private fun InfoCard(title: String, body: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text(title, color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-            Text(body, color = MainText, fontSize = 11.sp, lineHeight = 16.sp)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = PanelRaised),
+        shape = RoundedCornerShape(18.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Line),
+        elevation = CardDefaults.cardElevation(defaultElevation = 7.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Text(title, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.25.sp)
+            Text(body, color = MainText, fontSize = 13.sp, lineHeight = 16.sp)
         }
     }
 }
