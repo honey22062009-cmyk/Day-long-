@@ -994,8 +994,12 @@ private fun ProfileScreen() {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(top = 18.dp).verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        Modifier.fillMaxSize()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = 820.dp)
+            .padding(top = 24.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         Text("Your profile", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.SemiBold)
         Text("Your name and photo are stored on this device. Nothing is uploaded.", color = Muted, fontSize = 15.sp, lineHeight = 19.sp)
@@ -1100,7 +1104,14 @@ private fun SettingsScreen(
     useCpuOnly: Boolean, onCpuOnlyChange: (Boolean) -> Unit, engineBackend: String,
     engineLoadTimeMs: Long, firstTokenTimeMs: Long, responseTimeMs: Long, responseWordCount: Int
 ) {
-    Column(Modifier.fillMaxSize().padding(top = 15.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxSize()
+            .wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(max = 1_080.dp)
+            .padding(top = 18.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(15.dp)
+    ) {
         InfoCard("DEVICE PROFILE", "Detected memory: ${"%.1f".format(ramGb)} GB RAM. Storage is separate. Model performance depends on free memory, temperature and model quantisation; no speed claim is made until the tablet is tested.")
         SettingsCard("ON-DEVICE LANGUAGE MODEL") {
             Text(modelPath?.substringAfterLast('/') ?: "No model imported", color = MainText, fontSize = 13.sp)
